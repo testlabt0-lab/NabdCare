@@ -125,7 +125,7 @@ export default function ApiExplorer() {
             <div className="min-w-0 flex-1">
               <h2 className="font-display text-xl font-bold text-ink">دليل الـ API — NestJS + PostgreSQL</h2>
               <p className="mt-0.5 text-xs leading-5 text-ink/50">
-                هذه المسارات منفّذة فعليًا في مجلد <b dir="ltr" className="num">backend/</b> (NestJS 11 · Prisma 6 · Socket.IO) — الواجهة الحالية تحاكي نفس العقود.
+                هذه المسارات منفّذة فعليًا في مجلد <b dir="ltr" className="num">backend/</b> (NestJS 11 · Prisma 6 · Socket.IO) — الواجهة تتصل بها مباشرة عند تشغيل الخادم (مؤشر «الخادم: متصل» أعلى الشاشة)، وتعود للمحاكاة المحلية تلقائيًا عند غيابه.
               </p>
             </div>
             <div className="flex w-full items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 sm:w-auto">

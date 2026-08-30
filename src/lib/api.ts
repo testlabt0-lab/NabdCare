@@ -1,412 +1,66 @@
-import { getDB, persist, resetDB, loadSession, saveSession } from "./db";
-import type {
-  User, Patient, Appointment, ApptStatus, Conversation, Message, Prescription,
-  MedicalRecord, AuditEntry, AppNotification, Settings, DB, Session, MedItem, Role,
-} from "./types";
-import { delay, hash, uid } from "./utils";
+/**
+ * Nabd — API facade.
+ * Every call is routed at runtime: if the NestJS backend answers /health
+ * (or the user forced live mode) requests go over real HTTP + WebSocket;
+ * otherwise the in-browser simulated engine keeps the product fully usable.
+ */
+import * as sim from "./sim";
+import * as live from "./live";
+import { resolveMode, activeModeSync } from "./mode";
 
-export class ApiError extends Error {}
+export { ApiError } from "./sim";
+export type { StaffInfo, ConversationView } from "./sim";
+export { activeModeSync, resolveMode };
 
-/* ================= auth ================= */
+type Api = typeof sim;
 
-function currentUser(): User | null {
-  const s = loadSession();
-  if (!s) return null;
-  if (Date.now() > s.expiresAt) {
-    saveSession(null);
-    return null;
-  }
-  return getDB().users.find((u) => u.id === s.userId && u.active) ?? null;
+async function impl(): Promise<Api> {
+  const mode = await resolveMode();
+  return mode === "live" ? (live as unknown as Api) : sim;
 }
 
-function requireAuth(): User {
-  const u = currentUser();
-  if (!u) throw new ApiError("انتهت صلاحية الجلسة — سجّل الدخول مجددًا");
-  return u;
-}
+/* ---- auth ---- */
+export const login: Api["login"] = (...a) => impl().then((m) => m.login(...a));
+export const me: Api["me"] = (...a) => impl().then((m) => m.me(...a));
+export const logout: Api["logout"] = (...a) => impl().then((m) => m.logout(...a));
 
-function requireRole(...roles: Role[]): User {
-  const u = requireAuth();
-  if (!roles.includes(u.role)) throw new ApiError("لا تملك صلاحية تنفيذ هذا الإجراء");
-  return u;
-}
+/* ---- patients ---- */
+export const listPatients: Api["listPatients"] = (...a) => impl().then((m) => m.listPatients(...a));
+export const savePatient: Api["savePatient"] = (...a) => impl().then((m) => m.savePatient(...a));
+export const removePatient: Api["removePatient"] = (...a) => impl().then((m) => m.removePatient(...a));
 
-export async function login(username: string, password: string): Promise<User> {
-  await delay(600);
-  const db = getDB();
-  const user = db.users.find((u) => u.username === username.trim());
-  if (!user || user.passwordHash !== hash(password)) {
-    auditPush(db, user?.id ?? "unknown", user?.name ?? "غير معروف", "محاولة دخول فاشلة", `اسم مستخدم: ${username || "فارغ"} — بيانات غير صحيحة`, "warning");
-    persist();
-    throw new ApiError("اسم المستخدم أو كلمة المرور غير صحيحة");
-  }
-  if (!user.active) throw new ApiError("هذا الحساب موقوف — تواصل مع إدارة العيادة");
-  user.lastLogin = new Date().toISOString();
-  const session: Session = {
-    token: uid("tok"),
-    userId: user.id,
-    expiresAt: Date.now() + db.settings.sessionTimeoutMin * 60_000,
-  };
-  saveSession(session);
-  auditPush(db, user.id, user.name, "تسجيل دخول", "دخول ناجح عبر متصفح الويب", "info");
-  persist();
-  return user;
-}
+/* ---- appointments ---- */
+export const listAppointments: Api["listAppointments"] = (...a) => impl().then((m) => m.listAppointments(...a));
+export const createAppointment: Api["createAppointment"] = (...a) => impl().then((m) => m.createAppointment(...a));
+export const setApptStatus: Api["setApptStatus"] = (...a) => impl().then((m) => m.setApptStatus(...a));
+export const completeAppointment: Api["completeAppointment"] = (...a) => impl().then((m) => m.completeAppointment(...a));
 
-export async function me(): Promise<User | null> {
-  await delay(200);
-  return currentUser();
-}
+/* ---- messaging ---- */
+export const listConversations: Api["listConversations"] = (...a) => impl().then((m) => m.listConversations(...a));
+export const getOrCreateConversation: Api["getOrCreateConversation"] = (...a) => impl().then((m) => m.getOrCreateConversation(...a));
+export const listMessages: Api["listMessages"] = (...a) => impl().then((m) => m.listMessages(...a));
+export const sendMessage: Api["sendMessage"] = (...a) => impl().then((m) => m.sendMessage(...a));
+export const markConversationRead: Api["markConversationRead"] = (...a) => impl().then((m) => m.markConversationRead(...a));
+export const simulateDoctorReply: Api["simulateDoctorReply"] = (...a) => impl().then((m) => m.simulateDoctorReply(...a));
 
-export async function logout(): Promise<void> {
-  const u = currentUser();
-  if (u) {
-    const db = getDB();
-    auditPush(db, u.id, u.name, "تسجيل خروج", "إنهاء الجلسة يدويًا", "info");
-    persist();
-  }
-  saveSession(null);
-}
+/* ---- prescriptions / records ---- */
+export const listPrescriptions: Api["listPrescriptions"] = (...a) => impl().then((m) => m.listPrescriptions(...a));
+export const createPrescription: Api["createPrescription"] = (...a) => impl().then((m) => m.createPrescription(...a));
+export const setPrescriptionStatus: Api["setPrescriptionStatus"] = (...a) => impl().then((m) => m.setPrescriptionStatus(...a));
+export const listRecords: Api["listRecords"] = (...a) => impl().then((m) => m.listRecords(...a));
+export const createRecord: Api["createRecord"] = (...a) => impl().then((m) => m.createRecord(...a));
 
-/* ================= audit & notifications ================= */
+/* ---- notifications ---- */
+export const listNotifications: Api["listNotifications"] = (...a) => impl().then((m) => m.listNotifications(...a));
+export const markNotificationsRead: Api["markNotificationsRead"] = (...a) => impl().then((m) => m.markNotificationsRead(...a));
 
-function auditPush(db: DB, userId: string, userName: string, action: string, details: string, severity: AuditEntry["severity"]) {
-  db.audit.unshift({ id: uid("aud"), userId, userName, action, details, severity, at: new Date().toISOString() });
-  if (db.audit.length > 400) db.audit.length = 400;
-}
-
-function notifyPush(db: DB, userId: string, kind: AppNotification["kind"], text: string) {
-  db.notifications.unshift({ id: uid("n"), userId, kind, text, at: new Date().toISOString(), read: false });
-}
-
-/* ================= patients ================= */
-
-export async function listPatients(): Promise<Patient[]> {
-  requireAuth();
-  await delay();
-  return [...getDB().patients].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-export async function savePatient(data: Omit<Patient, "id" | "createdAt">, id?: string): Promise<Patient> {
-  const u = requireRole("doctor", "admin");
-  await delay(500);
-  const db = getDB();
-  if (id) {
-    const idx = db.patients.findIndex((p) => p.id === id);
-    if (idx === -1) throw new ApiError("المريض غير موجود");
-    db.patients[idx] = { ...db.patients[idx], ...data };
-    auditPush(db, u.id, u.name, "تعديل ملف مريض", `تحديث بيانات: ${data.name}`, "info");
-    persist();
-    return db.patients[idx];
-  }
-  const p: Patient = { ...data, id: uid("p"), createdAt: new Date().toISOString().slice(0, 10) };
-  db.patients.unshift(p);
-  auditPush(db, u.id, u.name, "إضافة مريض", `تسجيل مريض جديد: ${data.name}`, "info");
-  persist();
-  return p;
-}
-
-export async function removePatient(id: string): Promise<void> {
-  const u = requireRole("admin");
-  await delay(500);
-  const db = getDB();
-  const p = db.patients.find((x) => x.id === id);
-  db.patients = db.patients.filter((x) => x.id !== id);
-  auditPush(db, u.id, u.name, "حذف مريض", `حذف السجل: ${p?.name ?? id}`, "critical");
-  persist();
-}
-
-/* ================= appointments ================= */
-
-export async function listAppointments(): Promise<Appointment[]> {
-  requireAuth();
-  await delay();
-  return [...getDB().appointments];
-}
-
-export async function createAppointment(data: { patientId: string; doctorId: string; date: string; time: string; type: string; notes?: string }): Promise<Appointment> {
-  const u = requireAuth();
-  await delay(500);
-  const db = getDB();
-  const clash = db.appointments.find((a) => a.doctorId === data.doctorId && a.date === data.date && a.time === data.time && a.status !== "cancelled");
-  if (clash) throw new ApiError("يوجد موعد آخر للطبيب نفسه في هذا التوقيت");
-  const status: ApptStatus = u.role === "patient" ? "pending" : "confirmed";
-  const a: Appointment = { ...data, id: uid("a"), status, createdAt: new Date().toISOString() };
-  db.appointments.push(a);
-  const patient = db.patients.find((p) => p.id === data.patientId);
-  auditPush(db, u.id, u.name, "حجز موعد", `${data.type} — ${patient?.name ?? ""} بتاريخ ${data.date} ${data.time}`, "info");
-  notifyPush(db, data.doctorId, "appointment", `موعد جديد ${status === "pending" ? "بانتظار التأكيد" : ""}: ${patient?.name ?? ""} — ${data.date} ${data.time}`);
-  if (u.role !== "patient" && patient?.userId) notifyPush(db, patient.userId, "appointment", `تم حجز موعد لك بتاريخ ${data.date} الساعة ${data.time}`);
-  persist();
-  return a;
-}
-
-export async function setApptStatus(id: string, status: ApptStatus): Promise<void> {
-  const u = requireRole("doctor", "admin");
-  await delay(400);
-  const db = getDB();
-  const a = db.appointments.find((x) => x.id === id);
-  if (!a) throw new ApiError("الموعد غير موجود");
-  a.status = status;
-  const patient = db.patients.find((p) => p.id === a.patientId);
-  const labels: Record<ApptStatus, string> = { pending: "بانتظار التأكيد", confirmed: "تأكيد", "in-progress": "بدء الكشف", completed: "إكمال", cancelled: "إلغاء" };
-  auditPush(db, u.id, u.name, `${labels[status]} موعد`, `${patient?.name ?? ""} — ${a.date} ${a.time}`, status === "cancelled" ? "warning" : "info");
-  if (patient?.userId) notifyPush(db, patient.userId, "appointment", `تم ${labels[status]} موعدك بتاريخ ${a.date} الساعة ${a.time}`);
-  persist();
-}
-
-export async function completeAppointment(id: string, rec?: { symptoms: string; diagnosis: string; notes?: string; vitals: MedicalRecord["vitals"]; type: string }): Promise<void> {
-  const u = requireRole("doctor");
-  await delay(600);
-  const db = getDB();
-  const a = db.appointments.find((x) => x.id === id);
-  if (!a) throw new ApiError("الموعد غير موجود");
-  a.status = "completed";
-  const patient = db.patients.find((p) => p.id === a.patientId);
-  if (rec) {
-    db.records.unshift({ id: uid("r"), patientId: a.patientId, doctorId: u.id, date: new Date().toISOString().slice(0, 10), type: rec.type, symptoms: rec.symptoms, diagnosis: rec.diagnosis, vitals: rec.vitals, notes: rec.notes });
-    if (patient?.userId) notifyPush(db, patient.userId, "system", "أُضيف سجل زيارة جديد إلى ملفك الصحي");
-  }
-  auditPush(db, u.id, u.name, "إكمال موعد" + (rec ? " + سجل طبي" : ""), `${patient?.name ?? ""} — ${a.date} ${a.time}`, "info");
-  persist();
-}
-
-/* ================= messaging ================= */
-
-export interface ConversationView extends Conversation {
-  other: User;
-  lastMessage?: Message;
-  unread: number;
-}
-
-export async function listConversations(): Promise<ConversationView[]> {
-  const u = requireAuth();
-  await delay();
-  const db = getDB();
-  return db.conversations
-    .filter((c) => c.participants.includes(u.id))
-    .map((c) => {
-      const otherId = c.participants.find((p) => p !== u.id)!;
-      const other = db.users.find((x) => x.id === otherId)!;
-      const msgs = db.messages.filter((m) => m.conversationId === c.id);
-      const unread = msgs.filter((m) => m.senderId !== u.id && !m.read).length;
-      return { ...c, other, lastMessage: msgs[msgs.length - 1], unread };
-    })
-    .sort((a, b) => (b.lastMessage?.sentAt ?? b.createdAt).localeCompare(a.lastMessage?.sentAt ?? a.createdAt));
-}
-
-export async function getOrCreateConversation(otherUserId: string): Promise<string> {
-  const u = requireAuth();
-  await delay(300);
-  const db = getDB();
-  let c = db.conversations.find((x) => x.participants.includes(u.id) && x.participants.includes(otherUserId));
-  if (!c) {
-    c = { id: uid("c"), participants: [u.id, otherUserId], createdAt: new Date().toISOString() };
-    db.conversations.push(c);
-    const other = db.users.find((x) => x.id === otherUserId);
-    auditPush(db, u.id, u.name, "فتح محادثة", `قناة مشفّرة مع ${other?.name ?? ""}`, "info");
-    persist();
-  }
-  return c.id;
-}
-
-export async function listMessages(convId: string): Promise<Message[]> {
-  requireAuth();
-  await delay(250);
-  return getDB().messages.filter((m) => m.conversationId === convId);
-}
-
-export async function sendMessage(convId: string, text: string): Promise<Message> {
-  const u = requireAuth();
-  await delay(300);
-  const db = getDB();
-  const conv = db.conversations.find((c) => c.id === convId);
-  if (!conv) throw new ApiError("المحادثة غير موجودة");
-  const msg: Message = { id: uid("m"), conversationId: convId, senderId: u.id, text, sentAt: new Date().toISOString(), read: false };
-  db.messages.push(msg);
-  const otherId = conv.participants.find((p) => p !== u.id)!;
-  notifyPush(db, otherId, "message", `رسالة جديدة من ${u.name}`);
-  persist();
-  return msg;
-}
-
-export async function markConversationRead(convId: string): Promise<void> {
-  const u = requireAuth();
-  const db = getDB();
-  let changed = false;
-  db.messages.forEach((m) => {
-    if (m.conversationId === convId && m.senderId !== u.id && !m.read) {
-      m.read = true;
-      changed = true;
-    }
-  });
-  if (changed) persist();
-}
-
-const AUTO_REPLIES = [
-  "وصلتني رسالتك، سأطّلع على الملف وأرد عليك خلال دقائق.",
-  "شكرًا للتوضيح. هل يمكنك تسجيل آخر قراءة وإرسالها هنا؟",
-  "تمام، دوّنت الملاحظة في ملفك وسنراجعها في الموعد القادم.",
-  "إذا ظهرت أي أعراض جديدة لا تتردد في مراسلتي فورًا.",
-];
-
-export async function simulateDoctorReply(convId: string, doctorId: string): Promise<Message> {
-  const db = getDB();
-  const text = AUTO_REPLIES[Math.floor(Math.random() * AUTO_REPLIES.length)];
-  const msg: Message = { id: uid("m"), conversationId: convId, senderId: doctorId, text, sentAt: new Date().toISOString(), read: false };
-  db.messages.push(msg);
-  persist();
-  return msg;
-}
-
-/* ================= prescriptions ================= */
-
-export async function listPrescriptions(): Promise<Prescription[]> {
-  requireAuth();
-  await delay();
-  return [...getDB().prescriptions].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-export async function createPrescription(data: { patientId: string; diagnosis: string; items: MedItem[]; notes?: string }): Promise<Prescription> {
-  const u = requireRole("doctor");
-  await delay(600);
-  const db = getDB();
-  const rx: Prescription = { ...data, id: uid("rx"), doctorId: u.id, status: "active", createdAt: new Date().toISOString().slice(0, 10) };
-  db.prescriptions.unshift(rx);
-  const patient = db.patients.find((p) => p.id === data.patientId);
-  auditPush(db, u.id, u.name, "إصدار وصفة", `${patient?.name ?? ""} — ${data.diagnosis}`, "info");
-  if (patient?.userId) notifyPush(db, patient.userId, "rx", `وصفة جديدة متاحة: ${data.diagnosis}`);
-  persist();
-  return rx;
-}
-
-export async function setPrescriptionStatus(id: string, status: "active" | "completed"): Promise<void> {
-  const u = requireAuth();
-  await delay(300);
-  const db = getDB();
-  const rx = db.prescriptions.find((r) => r.id === id);
-  if (rx) {
-    rx.status = status;
-    auditPush(db, u.id, u.name, "تحديث وصفة", `تحويل وصفة إلى «${status === "active" ? "سارية" : "مكتملة"}»`, "info");
-    persist();
-  }
-}
-
-/* ================= medical records ================= */
-
-export async function listRecords(patientId?: string): Promise<MedicalRecord[]> {
-  requireAuth();
-  await delay();
-  const all = [...getDB().records].sort((a, b) => b.date.localeCompare(a.date));
-  return patientId ? all.filter((r) => r.patientId === patientId) : all;
-}
-
-export async function createRecord(data: Omit<MedicalRecord, "id" | "doctorId">): Promise<MedicalRecord> {
-  const u = requireRole("doctor");
-  await delay(500);
-  const db = getDB();
-  const r: MedicalRecord = { ...data, id: uid("r"), doctorId: u.id };
-  db.records.unshift(r);
-  const patient = db.patients.find((p) => p.id === data.patientId);
-  auditPush(db, u.id, u.name, "إضافة سجل طبي", `${patient?.name ?? ""} — ${data.diagnosis}`, "info");
-  if (patient?.userId) notifyPush(db, patient.userId, "system", "أُضيف سجل طبي جديد إلى ملفك");
-  persist();
-  return r;
-}
-
-/* ================= notifications ================= */
-
-export async function listNotifications(): Promise<AppNotification[]> {
-  const u = requireAuth();
-  await delay(200);
-  return getDB().notifications.filter((n) => n.userId === u.id).slice(0, 30);
-}
-
-export async function markNotificationsRead(): Promise<void> {
-  const u = requireAuth();
-  const db = getDB();
-  db.notifications.forEach((n) => {
-    if (n.userId === u.id) n.read = true;
-  });
-  persist();
-}
-
-/* ================= staff (public directory) ================= */
-
-export interface StaffInfo { id: string; name: string; specialty?: string; role: Role; active: boolean; color: string }
-
-export async function listStaff(): Promise<StaffInfo[]> {
-  requireAuth();
-  await delay(200);
-  return getDB().users.map(({ id, name, specialty, role, active, color }) => ({ id, name, specialty, role, active, color }));
-}
-
-/* ================= admin ================= */
-
-export async function listUsers(): Promise<User[]> {
-  requireRole("admin");
-  await delay();
-  return [...getDB().users];
-}
-
-export async function setUserActive(id: string, active: boolean): Promise<void> {
-  const u = requireRole("admin");
-  await delay(400);
-  const db = getDB();
-  const target = db.users.find((x) => x.id === id);
-  if (target) {
-    target.active = active;
-    auditPush(db, u.id, u.name, active ? "تفعيل حساب" : "إيقاف حساب", target.name, active ? "info" : "critical");
-    persist();
-  }
-}
-
-export async function getSettings(): Promise<Settings> {
-  requireAuth();
-  await delay(200);
-  return { ...getDB().settings };
-}
-
-export async function saveSettings(s: Settings): Promise<void> {
-  const u = requireRole("admin");
-  await delay(500);
-  const db = getDB();
-  db.settings = s;
-  auditPush(db, u.id, u.name, "تعديل إعدادات الأمان", `مهلة الجلسة ${s.sessionTimeoutMin} د، 2FA: ${s.require2FA ? "مفعل" : "معطل"}`, "warning");
-  persist();
-}
-
-export async function listAudit(): Promise<AuditEntry[]> {
-  requireRole("admin", "doctor");
-  await delay();
-  return [...getDB().audit];
-}
-
-export async function exportData(): Promise<string> {
-  const u = requireRole("admin");
-  await delay(700);
-  const db = getDB();
-  auditPush(db, u.id, u.name, "تصدير بيانات", "نسخة احتياطية كاملة (JSON)", "warning");
-  persist();
-  return JSON.stringify(db, null, 2);
-}
-
-export async function resetData(): Promise<void> {
-  requireRole("admin");
-  await delay(800);
-  resetDB();
-}
-
-export async function tableStats(): Promise<{ table: string; count: number }[]> {
-  requireAuth();
-  await delay(300);
-  const db = getDB();
-  return [
-    { table: "المرضى", count: db.patients.length },
-    { table: "المواعيد", count: db.appointments.length },
-    { table: "السجلات الطبية", count: db.records.length },
-    { table: "الوصفات", count: db.prescriptions.length },
-    { table: "الرسائل", count: db.messages.length },
-    { table: "سجل التدقيق", count: db.audit.length },
-  ];
-}
+/* ---- staff / admin ---- */
+export const listStaff: Api["listStaff"] = (...a) => impl().then((m) => m.listStaff(...a));
+export const listUsers: Api["listUsers"] = (...a) => impl().then((m) => m.listUsers(...a));
+export const setUserActive: Api["setUserActive"] = (...a) => impl().then((m) => m.setUserActive(...a));
+export const getSettings: Api["getSettings"] = (...a) => impl().then((m) => m.getSettings(...a));
+export const saveSettings: Api["saveSettings"] = (...a) => impl().then((m) => m.saveSettings(...a));
+export const listAudit: Api["listAudit"] = (...a) => impl().then((m) => m.listAudit(...a));
+export const exportData: Api["exportData"] = (...a) => impl().then((m) => m.exportData(...a));
+export const resetData: Api["resetData"] = (...a) => impl().then((m) => m.resetData(...a));
+export const tableStats: Api["tableStats"] = (...a) => impl().then((m) => m.tableStats(...a));

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import * as api from "../lib/api";
+import { resolveMode } from "../lib/mode";
 import type { User } from "../lib/types";
 
 interface AuthState {
@@ -20,11 +21,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    api.me().then((u) => {
+    (async () => {
+      await resolveMode();
+      const u = await api.me().catch(() => null);
       if (!alive) return;
       setUser(u);
       setBooting(false);
-    });
+    })();
     return () => {
       alive = false;
     };

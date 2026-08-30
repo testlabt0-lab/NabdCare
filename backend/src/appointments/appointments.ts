@@ -3,10 +3,10 @@
  * strict status transitions, completion writes a medical record atomically.
  */
 import {
-  Body, Controller, ForbiddenException, Get, NotFoundException, Param,
-  Patch, Post, ConflictException, BadRequestException, UseGuards, UseInterceptors,
+  Body, ConflictException, BadRequestException, Controller, ForbiddenException,
+  Get, NotFoundException, Param, Patch, Post, UseGuards, UseInterceptors,
 } from "@nestjs/common";
-import { IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { IsDateString, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
 import { ApptStatus, Role, Severity } from "@prisma/client";
 import {
   AuditInterceptor, AuditService, CurrentUser, JwtPayload, PrismaService,
@@ -62,13 +62,11 @@ export class AppointmentsService {
   }
 
   async create(dto: CreateAppointmentDto, actor: JwtPayload) {
-    // Patient may only book for their own file
     if (actor.role === Role.PATIENT) {
       const me = await this.prisma.patient.findUnique({ where: { userId: actor.sub } });
       if (!me || me.id !== dto.patientId) throw new ForbiddenException("يمكنك الحجز لملفك فقط");
     }
 
-    // Slot conflict: same doctor + date + time, still alive
     const clash = await this.prisma.appointment.findFirst({
       where: {
         doctorId: dto.doctorId, date: new Date(dto.date), time: dto.time,
@@ -86,7 +84,6 @@ export class AppointmentsService {
     });
     await this.audit.write({ userId: actor.sub, actorName: actor.name, action: "حجز موعد", details: `${dto.type} · ${dto.date} ${dto.time}`, severity: Severity.INFO });
 
-    // Notify the patient portal
     const patient = await this.prisma.patient.findUnique({ where: { id: dto.patientId }, select: { userId: true } });
     if (patient?.userId) {
       await this.prisma.notification.create({

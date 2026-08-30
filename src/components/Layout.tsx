@@ -8,6 +8,7 @@ import {
   IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
 } from "./icons";
 import { Avatar, PName } from "./ui";
+import ConnectionPanel from "./ConnectionPanel";
 
 export type Page = "dashboard" | "patients" | "patient" | "appointments" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api";
 export interface Route { page: Page; param?: string }
@@ -206,6 +207,8 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
                 </div>
               )}
             </div>
+
+            <ConnectionPanel />
 
             {/* privacy mode */}
             <button

@@ -3,7 +3,7 @@
  * Run: npm run prisma:seed  (after prisma migrate)
  * Demo credentials share the password: 123456 (argon2id-hashed at runtime)
  */
-import { PrismaClient, Role, Gender } from "@prisma/client";
+import { PrismaClient, Role, Gender, ApptStatus } from "@prisma/client";
 import * as argon2 from "argon2";
 
 const prisma = new PrismaClient();
@@ -22,12 +22,12 @@ async function main() {
   const admin = await prisma.user.upsert({
     where: { username: "reception" },
     update: {},
-    create: { username: "reception", passwordHash: pw, name: "ليلى الحسن", role: Role.ADMIN, color: "#2f7fa3", twoFAEnabled: true },
+    create: { username: "reception", passwordHash: pw, name: "ليلى الحسن", role: Role.ADMIN, color: "#2f7fa3", twoFAEnabled: false },
   });
   const doc1 = await prisma.user.upsert({
     where: { username: "doctor" },
     update: {},
-    create: { username: "doctor", passwordHash: pw, name: "د. أحمد المصري", role: Role.DOCTOR, specialty: "أمراض القلب", color: "#14654c", twoFAEnabled: true },
+    create: { username: "doctor", passwordHash: pw, name: "د. أحمد المصري", role: Role.DOCTOR, specialty: "أمراض القلب", color: "#14654c", twoFAEnabled: false },
   });
   const doc2 = await prisma.user.upsert({
     where: { username: "sarah" },
@@ -39,6 +39,7 @@ async function main() {
     update: {},
     create: { username: "patient", passwordHash: pw, name: "مريم عبدالله السالم", role: Role.PATIENT, color: "#7a4fa3" },
   });
+  void admin; void doc2;
 
   // ---------- patients ----------
   const p1 = await prisma.patient.upsert({
@@ -66,12 +67,12 @@ async function main() {
   // ---------- appointments ----------
   await prisma.appointment.createMany({
     data: [
-      { patientId: p3.id, doctorId: doc1.id, date: day(0), time: "09:00", type: "متابعة دورية", status: "COMPLETED" },
-      { patientId: p1.id, doctorId: doc1.id, date: day(0), time: "10:30", type: "متابعة دورية", status: "IN_PROGRESS" },
-      { patientId: p2.id, doctorId: doc1.id, date: day(0), time: "13:30", type: "مراجعة نتائج", status: "PENDING" },
-      { patientId: p2.id, doctorId: doc1.id, date: day(1), time: "09:30", type: "متابعة دورية", status: "CONFIRMED" },
-      { patientId: p1.id, doctorId: doc1.id, date: day(6), time: "10:30", type: "متابعة دورية", status: "CONFIRMED", notes: "قياس ضغط + تخطيط قلب." },
-      { patientId: p3.id, doctorId: doc1.id, date: day(-3), time: "13:00", type: "فحص قلب", status: "COMPLETED" },
+      { patientId: p3.id, doctorId: doc1.id, date: day(0), time: "09:00", type: "متابعة دورية", status: ApptStatus.COMPLETED },
+      { patientId: p1.id, doctorId: doc1.id, date: day(0), time: "10:30", type: "متابعة دورية", status: ApptStatus.IN_PROGRESS },
+      { patientId: p2.id, doctorId: doc1.id, date: day(0), time: "13:30", type: "مراجعة نتائج", status: ApptStatus.PENDING },
+      { patientId: p2.id, doctorId: doc1.id, date: day(1), time: "09:30", type: "متابعة دورية", status: ApptStatus.CONFIRMED },
+      { patientId: p1.id, doctorId: doc1.id, date: day(6), time: "10:30", type: "متابعة دورية", status: ApptStatus.CONFIRMED, notes: "قياس ضغط + تخطيط قلب." },
+      { patientId: p3.id, doctorId: doc1.id, date: day(-3), time: "13:00", type: "فحص قلب", status: ApptStatus.COMPLETED },
     ],
   });
 
@@ -97,8 +98,26 @@ async function main() {
     },
   });
 
+  // ---------- conversations (patient ↔ doctor) ----------
+  const conv = await prisma.conversation.create({
+    data: {
+      members: { create: [{ userId: patUser.id }, { userId: doc1.id }] },
+      messages: {
+        create: [
+          { senderId: patUser.id, body: "دكتور أحمد، قياس اليوم 135/88 قبل الدواء." },
+          { senderId: doc1.id, body: "جيد جدًا مقارنة بالأسبوع الماضي. كمّلي على الجرعة الحالية وسجلي القياسات صباحًا ومساءً." },
+        ],
+      },
+    },
+  });
+  void conv;
+
   // ---------- settings ----------
-  await prisma.setting.upsert({ where: { key: "security" }, update: {}, create: { key: "security", value: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true } } });
+  await prisma.setting.upsert({
+    where: { key: "security" },
+    update: {},
+    create: { key: "security", value: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true } },
+  });
 
   console.log("✔ Nabd seeded — login with: reception / doctor / patient  (password: 123456)");
 }

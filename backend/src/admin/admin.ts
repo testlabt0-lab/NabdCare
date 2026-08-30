@@ -1,12 +1,13 @@
 /**
  * Nabd — Administration: staff accounts, security settings, tamper-evident
- * audit trail (chain verification), notifications, and encrypted-at-rest export.
+ * audit trail (chain verification), notifications, staff directory, DB stats,
+ * and full export.
  */
 import {
-  Body, BadRequestException, Controller, ForbiddenException, Get,
-  NotFoundException, Param, Patch, Post, Query, UseGuards, UseInterceptors,
+  Body, BadRequestException, Controller, Get,
+  Param, Patch, Post, Query, UseGuards, UseInterceptors,
 } from "@nestjs/common";
-import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from "class-validator";
+import { IsBoolean, IsInt, Max, Min } from "class-validator";
 import * as argon2 from "argon2";
 import { randomBytes } from "crypto";
 import { Role, Severity } from "@prisma/client";
@@ -29,7 +30,23 @@ export class SettingsDto {
   @IsBoolean() autoLock!: boolean;
 }
 
-/* ================= staff accounts ================= */
+/* ================= staff directory (any authenticated user) ================= */
+
+@Controller("staff")
+@UseGuards(JwtAuthGuard)
+export class StaffController {
+  constructor(private prisma: PrismaService) {}
+
+  @Get()
+  async list() {
+    const users = await this.prisma.user.findMany({
+      select: { id: true, name: true, role: true, specialty: true, color: true, active: true },
+    });
+    return users.map((u) => ({ ...u, role: u.role.toLowerCase() }));
+  }
+}
+
+/* ================= staff accounts (admin) ================= */
 
 @Controller("admin/users")
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -40,8 +57,11 @@ export class UsersController {
 
   @Get()
   async list() {
-    const users = await this.prisma.user.findMany({ orderBy: { createdAt: "asc" } });
-    return users.map(({ passwordHash, twoFASecret, ...u }) => u);
+    const users = await this.prisma.user.findMany({
+      include: { patient: { select: { id: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    return users.map(({ passwordHash, twoFASecret, patient, ...u }) => ({ ...u, patientId: patient?.id }));
   }
 
   @Patch(":id/active")
@@ -60,7 +80,10 @@ export class UsersController {
   @Post(":id/reset-password")
   async reset(@Param("id") id: string, @CurrentUser() actor: JwtPayload) {
     const temp = randomBytes(9).toString("base64url");
-    await this.prisma.user.update({ where: { id }, data: { passwordHash: await argon2.hash(temp, { type: argon2.argon2id }), failedLogins: 0, lockedUntil: null } });
+    await this.prisma.user.update({
+      where: { id },
+      data: { passwordHash: await argon2.hash(temp, { type: argon2.argon2id }), failedLogins: 0, lockedUntil: null },
+    });
     await this.prisma.refreshToken.updateMany({ where: { userId: id }, data: { revokedAt: new Date() } });
     await this.audit.write({ userId: actor.sub, actorName: actor.name, action: "إعادة تعيين كلمة مرور", severity: Severity.CRITICAL });
     return { tempPassword: temp }; // displayed once in the admin UI, then discarded
@@ -84,9 +107,38 @@ export class SettingsController {
 
   @Patch()
   async save(@Body() dto: SettingsDto, @CurrentUser() actor: JwtPayload) {
-    await this.prisma.setting.upsert({ where: { key: "security" }, update: { value: dto as any }, create: { key: "security", value: dto as any } });
+    await this.prisma.setting.upsert({
+      where: { key: "security" },
+      update: { value: dto as any },
+      create: { key: "security", value: dto as any },
+    });
     await this.audit.write({ userId: actor.sub, actorName: actor.name, action: "تعديل سياسات الأمان", severity: Severity.WARNING });
     return dto;
+  }
+}
+
+/* ================= DB stats ================= */
+
+@Controller("admin/stats")
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.ADMIN)
+export class StatsController {
+  constructor(private prisma: PrismaService) {}
+
+  @Get()
+  async stats() {
+    const [patients, appointments, records, prescriptions, messages, auditLogs] = await Promise.all([
+      this.prisma.patient.count(), this.prisma.appointment.count(), this.prisma.medicalRecord.count(),
+      this.prisma.prescription.count(), this.prisma.message.count(), this.prisma.auditLog.count(),
+    ]);
+    return [
+      { table: "المرضى", count: patients },
+      { table: "المواعيد", count: appointments },
+      { table: "السجلات الطبية", count: records },
+      { table: "الوصفات", count: prescriptions },
+      { table: "الرسائل", count: messages },
+      { table: "سجل التدقيق", count: auditLogs },
+    ];
   }
 }
 

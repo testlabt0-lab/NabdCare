@@ -7,7 +7,7 @@ import {
   Patch, Post, Query, UseGuards, UseInterceptors,
 } from "@nestjs/common";
 import {
-  ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsNumber, IsOptional,
+  ArrayMinSize, IsArray, IsDateString, IsInt, IsNumber, IsOptional,
   IsString, MaxLength, MinLength, ValidateNested,
 } from "class-validator";
 import { Type } from "class-transformer";

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
 import type { StaffInfo } from "../lib/api";
+import { activeModeSync } from "../lib/mode";
+import { emitTyping, subscribeRealtime } from "../lib/live";
 import type { Conversation, Message, Patient } from "../lib/types";
 import { cx, fmtClock, fmtDate, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, useToast } from "../components/ui";
@@ -59,6 +61,36 @@ export default function Messages({ param, nav }: { param?: string; nav: (r: { pa
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [msgs.length, typing]);
 
+  /* realtime channel — live mode only (Socket.IO with JWT) */
+  useEffect(() => {
+    if (activeModeSync() !== "live" || !active) return;
+    return subscribeRealtime({
+      onMessage: (m) => {
+        if (m.conversationId === active) {
+          setMsgs((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
+        }
+        void reloadConvs();
+      },
+      onTyping: (convId, senderId) => {
+        if (convId === active && senderId !== user!.id) {
+          setTyping(true);
+          window.setTimeout(() => setTyping(false), 1800);
+        }
+      },
+    });
+  }, [active]);
+
+  /* broadcast my typing presence (throttled) */
+  const lastTypingEmit = useRef(0);
+  useEffect(() => {
+    if (activeModeSync() !== "live" || !active || !text) return;
+    const now = Date.now();
+    if (now - lastTypingEmit.current > 1200) {
+      lastTypingEmit.current = now;
+      emitTyping(active);
+    }
+  }, [text, active]);
+
   const send = async () => {
     const body = text.trim();
     if (!body || !active || sending) return;
@@ -69,7 +101,7 @@ export default function Messages({ param, nav }: { param?: string; nav: (r: { pa
       setMsgs((m) => [...m, sent]);
       void reloadConvs();
       const other = activeConv?.other;
-      if (user!.role === "patient" && other?.role === "doctor") {
+      if (user!.role === "patient" && other?.role === "doctor" && activeModeSync() !== "live") {
         window.setTimeout(() => setTyping(true), 900);
         window.setTimeout(async () => {
           const reply = await api.simulateDoctorReply(active, other.id);

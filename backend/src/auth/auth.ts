@@ -12,17 +12,14 @@ import { AuthGuard, PassportStrategy } from "@nestjs/passport";
 import { ExtractJwt, Strategy } from "passport-jwt";
 import { JwtService } from "@nestjs/jwt";
 import { ConfigService } from "@nestjs/config";
-import { Severity, User } from "@prisma/client";
+import { Reflector } from "@nestjs/core";
+import { Role, Severity, User } from "@prisma/client";
 import { IsOptional, IsString, Length, MinLength } from "class-validator";
 import { createHash, randomBytes } from "crypto";
 import { TOTP, Secret } from "otpauth";
+import * as argon2 from "argon2";
 import type { Request } from "express";
-import {
-  AuditService, CurrentUser, IS_PUBLIC_KEY, JwtPayload, Public, Roles,
-  PrismaService,
-} from "../common";
-import { Reflector } from "@nestjs/core";
-import { Role } from "@prisma/client";
+import { AuditService, CurrentUser, IS_PUBLIC_KEY, JwtPayload, Public, PrismaService } from "../common";
 
 /* ================= DTOs ================= */
 
@@ -53,7 +50,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: JwtPayload): Promise<JwtPayload> {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { active: true, role: true },
+      select: { active: true },
     });
     if (!user?.active) throw new UnauthorizedException("الحساب موقوف");
     return payload;
@@ -95,6 +92,7 @@ export class AuthService {
     return {
       id: u.id, username: u.username, name: u.name, role: u.role,
       specialty: u.specialty, color: u.color, twoFAEnabled: u.twoFAEnabled,
+      lastLoginAt: u.lastLoginAt, createdAt: u.createdAt,
     };
   }
 
@@ -133,9 +131,7 @@ export class AuthService {
       throw new ForbiddenException(`الحساب مقفل مؤقتًا — حاول بعد ${mins} دقيقة`);
     }
 
-    // argon2id — timing-safe by design
-    const { verify } = await import("argon2");
-    const ok = await verify(user.passwordHash, dto.password);
+    const ok = await argon2.verify(user.passwordHash, dto.password);
     if (!ok) {
       const fails = user.failedLogins + 1;
       const lock = fails >= this.maxAttempts
@@ -150,7 +146,6 @@ export class AuthService {
       throw new UnauthorizedException(lock ? "تم قفل الحساب مؤقتًا بعد محاولات متكررة" : "بيانات الدخول غير صحيحة");
     }
 
-    // TOTP gate
     if (user.twoFAEnabled) {
       if (!dto.totp) throw new UnauthorizedException({ needsTotp: true, message: "أدخل رمز التحقق الثنائي" });
       const totp = new TOTP({ secret: Secret.fromBase32(user.twoFASecret!), issuer: "Nabd", label: user.username });
@@ -189,8 +184,6 @@ export class AuthService {
   }
 
   async logout(payload: JwtPayload, req: Request) {
-    const header = req.headers.authorization?.replace("Bearer ", "") ?? "";
-    void header;
     await this.prisma.refreshToken.updateMany({ where: { userId: payload.sub }, data: { revokedAt: new Date() } });
     await this.audit.write({ userId: payload.sub, actorName: payload.name, action: "تسجيل خروج", severity: Severity.INFO, ip: req.ip });
     return { ok: true };

@@ -6,7 +6,7 @@ import {
   Param, Patch, Post, UseGuards, UseInterceptors,
 } from "@nestjs/common";
 import {
-  ArrayNotEmpty, IsArray, IsDateString, IsEnum, IsOptional, IsString,
+  IsArray, IsDateString, IsEnum, IsOptional, IsString,
   Matches, MaxLength, MinLength,
 } from "class-validator";
 import { PartialType } from "@nestjs/mapped-types";

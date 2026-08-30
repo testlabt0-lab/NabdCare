@@ -133,11 +133,16 @@ export default function Admin() {
 
   const doReset = async () => {
     setResetting(true);
-    await api.resetData();
-    setResetting(false);
-    setConfirmReset(false);
-    push("success", "أُعيد تهيئة قاعدة البيانات التجريبية");
-    window.setTimeout(() => window.location.reload(), 900);
+    try {
+      await api.resetData();
+      push("success", "أُعيد تهيئة قاعدة البيانات التجريبية");
+      setConfirmReset(false);
+      window.setTimeout(() => window.location.reload(), 900);
+    } catch (e) {
+      push("error", e instanceof Error ? e.message : "تعذّرت إعادة التهيئة");
+    } finally {
+      setResetting(false);
+    }
   };
 
   const maxCount = Math.max(1, ...stats.map((s) => s.count));

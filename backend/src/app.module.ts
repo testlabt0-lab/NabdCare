@@ -8,6 +8,7 @@ import { AppointmentsModule } from "./appointments/appointments.module";
 import { ClinicalModule } from "./clinical/clinical.module";
 import { MessagingModule } from "./messaging/messaging.module";
 import { AdminModule } from "./admin/admin.module";
+import { HealthModule } from "./health";
 
 @Module({
   imports: [

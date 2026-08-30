@@ -38,7 +38,7 @@ export class SendMessageDto {
 export class MessagesGateway implements OnGatewayConnection {
   @WebSocketServer() server!: Server;
 
-  constructor(private jwt: JwtService, private config: ConfigService) {}
+  constructor(private jwt: JwtService, private config: ConfigService, private prisma: PrismaService) {}
 
   handleConnection(client: Socket) {
     try {
@@ -54,11 +54,22 @@ export class MessagesGateway implements OnGatewayConnection {
   }
 
   @SubscribeMessage("message:typing")
-  typing(@ConnectedSocket() client: Socket, @MessageBody() data: { conversationId: string }) {
-    client.to(`conv:${data.conversationId}`).emit("message:typing", {
-      conversationId: data.conversationId,
-      userId: (client.data.user as JwtPayload)?.sub,
+  async typing(@ConnectedSocket() client: Socket, @MessageBody() data: { conversationId: string }) {
+    const me = (client.data.user as JwtPayload)?.sub;
+    if (!me) return;
+    // fan out to the other member's personal room (rooms are per-user)
+    const members = await this.prisma.conversationMember.findMany({
+      where: { conversationId: data.conversationId },
+      select: { userId: true },
     });
+    for (const m of members) {
+      if (m.userId !== me) {
+        this.server.to(`user:${m.userId}`).emit("message:typing", {
+          conversationId: data.conversationId,
+          userId: me,
+        });
+      }
+    }
   }
 
   emitToUser(userId: string, event: string, payload: unknown) {
@@ -78,19 +89,20 @@ export class MessagingService {
       include: {
         conversation: {
           include: {
-            members: { include: { user: { select: { id: true, name: true, role: true, specialty: true, color: true } } } },
+            members: { include: { user: { select: { id: true, name: true, role: true, specialty: true, color: true, username: true, active: true } } } },
             messages: { orderBy: { sentAt: "desc" }, take: 1 },
           },
         },
       },
-      orderBy: { conversation: { messages: { _count: "desc" } } },
     });
-    return mine.map((m) => ({
+    const out = mine.map((m) => ({
       id: m.conversationId,
+      createdAt: m.conversation.createdAt,
       unread: m.unread,
       peer: m.conversation.members.find((x) => x.userId !== user.sub)?.user ?? null,
       lastMessage: m.conversation.messages[0] ?? null,
     }));
+    return out.sort((a, b) => (b.lastMessage?.sentAt ?? b.createdAt).getTime() - (a.lastMessage?.sentAt ?? a.createdAt).getTime());
   }
 
   /** 1:1 get-or-create — patients may only open channels with doctors */
@@ -151,7 +163,6 @@ export class MessagingService {
       await this.prisma.notification.create({
         data: { userId: other.userId, kind: "message", text: `رسالة جديدة من ${user.name}` },
       });
-      // realtime push + join the recipient into the conversation room
       this.gateway.emitToUser(other.userId, "message:new", { conversationId, message: msg });
     }
     await this.audit.write({ userId: user.sub, actorName: user.name, action: "إرسال رسالة آمنة", details: `محادثة ${conversationId} · ${dto.body.length} حرفًا`, severity: Severity.INFO });

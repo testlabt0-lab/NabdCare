@@ -42,7 +42,7 @@ export interface JwtPayload {
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector) {}
+  constructor(@Inject(Reflector.name) private reflector: Reflector) {}
 
   canActivate(ctx: ExecutionContext): boolean {
     const required = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [
@@ -57,7 +57,7 @@ export class RolesGuard implements CanActivate {
 }
 
 export const CurrentUser = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): JwtPayload => ctx.switchToHttp().getRequest().user,
+  (_: unknown, ctx: ExecutionContext): JwtPayload => ctx.switchToHttp().getRequest().user,
 );
 
 /* ================= Audit (hash-chained) ================= */
@@ -156,7 +156,3 @@ export function decryptField(b64: string): string {
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
 }
-
-/* ================= common DTO helpers ================= */
-
-export class ApiConflict extends ForbiddenException {}
