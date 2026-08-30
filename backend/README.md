@@ -27,6 +27,17 @@ npm run start:dev             # http://localhost:3001/api/v1
 
 حسابات البذور: `reception` (إدارة) · `doctor` (طبيب قلب) · `sarah` (أطفال) · `patient` (مريضة)
 
+### بدون Docker — قاعدة بيانات سحابية
+
+إن لم يكن Docker متاحًا، استخدم PostgreSQL مُستضافًا (الطبقة المجانية من **Neon** أو **Supabase** أو **Aiven**) واستبدل سطرًا واحدًا في `.env`:
+
+```bash
+# مثال Neon (يُطلب ssl للاتصالات الخارجية)
+DATABASE_URL=postgresql://USER:PASS@ep-xxx.region.aws.neon.tech/nabd?sslmode=require
+```
+
+ثم أكمل: `npx prisma migrate dev --name init && npm run prisma:seed && npm run start:dev` — كل شيء آخر يعمل كما هو.
+
 ## المسارات (api/v1)
 
 | المجموعة | المسارات |
@@ -55,7 +66,7 @@ npm run start:dev             # http://localhost:3001/api/v1
 
 ## ربط الواجهة الحالية
 
-طبقة `src/lib/api.ts` في الواجهة تحاكي هذه العقود تمامًا (نفس الأشكال والأسماء). للانتقال للإنتاج: استبدل دوالها بنداءات `fetch` نحو `VITE_API_URL` مع تمرير `accessToken` وترقيته عبر `/auth/refresh`.
+الربط الفعلي **مكتمل بالفعل**: طبقة `src/lib/api.ts` توجّه كل نداء في وقت التشغيل — تفحص `GET /api/v1/health` عند الإقلاع؛ إن أجاب الخادم تعمل الواجهة عبر HTTP حقيقي (رموز Bearer + تحديث تلقائي عبر `/auth/refresh` + Socket.IO للرسائل اللحظية في `src/lib/live.ts`)، وإلا تعود لمحرك المحاكاة المحلي. مؤشر «الخادم: متصل / محاكاة» في الشريط العلوي يعرض الوضع الحي مع نافذة لاختبار الاتصال وتغيير `VITE_API_URL` (انسخ `env.example` إلى `.env` في جذر المشروع).
 
 ## خريطة DevSecOps
 
