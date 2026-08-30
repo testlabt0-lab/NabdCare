@@ -4,13 +4,13 @@ import * as api from "../lib/api";
 import type { AppNotification, Patient, Role } from "../lib/types";
 import { cx, timeAgo, weekStart, isoDate } from "../lib/utils";
 import {
-  IcBell, IcCalendar, IcChat, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcPill, IcPulse, IcRoute, IcSearch,
+  IcBell, IcCalendar, IcChat, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
   IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
 } from "./icons";
 import { Avatar, PName } from "./ui";
 import ConnectionPanel from "./ConnectionPanel";
 
-export type Page = "dashboard" | "patients" | "patient" | "appointments" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api";
+export type Page = "dashboard" | "patients" | "patient" | "appointments" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
 export interface Route { page: Page; param?: string }
 
 interface NavItem { key: Page; label: string; icon: (p: { size?: number }) => ReactNode; roles: Role[]; badge?: number }
@@ -27,6 +27,7 @@ const NAV: Omit<NavItem, "badge">[] = [
   { key: "architecture", label: "البنية والتقنية", icon: (p) => <IcLayers {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "frameworks", label: "نزال الإطارات", icon: (p) => <IcCpu {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "api", label: "دليل الـ API", icon: (p) => <IcRoute {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "roadmap", label: "خارطة المنتج", icon: (p) => <IcMap {...p} />, roles: ["doctor", "patient", "admin"] },
 ];
 
 export function Layout({ route, nav, children }: { route: Route; nav: (r: Route) => void; children: ReactNode }) {
@@ -86,6 +87,7 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
     architecture: "البنية والتقنية",
     frameworks: "نزال الإطارات",
     api: "دليل الـ API",
+    roadmap: "خارطة المنتج",
   };
 
   const sidebar = (
