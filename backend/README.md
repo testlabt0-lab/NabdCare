@@ -46,6 +46,7 @@ DATABASE_URL=postgresql://USER:PASS@ep-xxx.region.aws.neon.tech/nabd?sslmode=req
 | **patients** | `GET/POST /patients` · `GET/PATCH/DELETE /patients/:id` |
 | **appointments** | `GET/POST /appointments` · `PATCH /appointments/:id/status` · `POST /appointments/:id/complete` |
 | **clinical** | `GET/POST /records` · `GET/POST /prescriptions` · `PATCH /prescriptions/:id/status` |
+| **drug safety** | `GET /interactions/check?drugs=&allergies=` (فحص فوري + تدقيق) · `GET /interactions/catalog` |
 | **messaging** | `GET/POST /conversations` · `GET/POST /conversations/:id/messages` · WS `/ws` (أحداث `message:new`, `message:typing`) |
 | **notifications** | `GET /notifications` · `PATCH /notifications/read` |
 | **admin** | `GET /admin/users` · `PATCH /admin/users/:id/active` · `POST /admin/users/:id/reset-password` · `GET/PATCH /admin/settings` · `GET /admin/export` |

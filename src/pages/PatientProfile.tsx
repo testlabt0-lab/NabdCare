@@ -6,7 +6,8 @@ import type { Appointment, MedicalRecord, Patient, Prescription } from "../lib/t
 import { RECORD_TYPES } from "../lib/types";
 import { ageOf, cx, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, StatusBadge, Tag, useToast } from "../components/ui";
-import { IcAlert, IcCalendar, IcChat, IcChevS, IcEdit, IcFile, IcHeartPulse, IcPhone, IcPill, IcPlus, IcPulse, IcUser } from "../components/icons";
+import { IcAlert, IcCalendar, IcChat, IcChevS, IcEdit, IcFile, IcHeartPulse, IcPhone, IcPill, IcPlus, IcPulse, IcRefresh, IcShieldCheck, IcUser } from "../components/icons";
+import { SEVERITY_META, type InteractionResult } from "../lib/api";
 import type { Route } from "../components/Layout";
 import { PatientForm, type PatientDraft } from "./Patients";
 
@@ -28,6 +29,94 @@ function Spark({ values, color, label, unit }: { values: number[]; color: string
         <polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       </svg>
       <p className="mt-1 text-[10px] text-ink/35 num">آخر {values.length} قياسات — الأحدث يمينًا</p>
+    </div>
+  );
+}
+
+/* ================= drug safety card ================= */
+
+function SafetyCard({ patient, rxs }: { patient: Patient; rxs: Prescription[] }) {
+  const [res, setRes] = useState<InteractionResult | null>(null);
+  const [busy, setBusy] = useState(true);
+  const meds = useMemo(
+    () => rxs.filter((r) => r.status === "active").flatMap((r) => r.items.map((i) => i.name)),
+    [rxs]
+  );
+  const key = meds.join("|") + "·" + patient.allergies.join("|");
+
+  useEffect(() => {
+    if (meds.length === 0) { setRes(null); setBusy(false); return; }
+    setBusy(true);
+    let alive = true;
+    api.checkInteractions(meds, patient.allergies)
+      .then((r) => { if (alive) setRes(r); })
+      .catch(() => {})
+      .finally(() => { if (alive) setBusy(false); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const severe = res ? res.allergyHits.length > 0 || res.hits.some((h) => h.severity === "severe") : false;
+  const all = res ? [...res.allergyHits, ...res.hits] : [];
+
+  return (
+    <div className="card overflow-hidden">
+      <div className="flex items-center gap-3 border-b border-line px-5 py-3.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-pine-100 text-pine-700"><IcShieldCheck size={18} /></span>
+        <div className="flex-1">
+          <h3 className="font-display text-sm font-bold text-ink">السلامة الدوائية</h3>
+          <p className="text-[10px] text-ink/45">فحص حي للمستحضرات النشطة ضد قاعدة التفاعلات وحساسية الملف</p>
+        </div>
+        {meds.length > 0 && (
+          <button onClick={() => { setBusy(true); api.checkInteractions(meds, patient.allergies).then(setRes).catch(() => {}).finally(() => setBusy(false)); }}
+            className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[11px] font-bold text-ink/55 transition hover:border-pine-300 hover:text-pine-700">
+            <IcRefresh size={13} /> إعادة الفحص
+          </button>
+        )}
+      </div>
+      <div className="p-5">
+        {meds.length === 0 ? (
+          <p className="flex items-center gap-2 py-4 text-xs text-ink/45">
+            <IcPill size={15} className="text-ink/30" /> لا مستحضرات نشطة حاليًا — عند إصدار وصفة تُفحص تفاعلاتها هنا تلقائيًا
+          </p>
+        ) : busy ? (
+          <div className="flex items-center gap-3 py-5">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-pine-300 border-t-pine-600" />
+            <p className="text-xs font-bold text-ink/50">جارٍ فحص {meds.length} مستحضر ضد {patient.allergies.length} حساسية مسجلة…</p>
+          </div>
+        ) : all.length === 0 ? (
+          <div className="anim-scale flex items-center gap-3 rounded-xl border border-pine-200 bg-pine-50 px-4 py-4">
+            <IcShieldCheck size={22} className="shrink-0 text-pine-600" />
+            <div>
+              <p className="text-sm font-bold text-pine-700">الخطة العلاجية آمنة — لا تفاعلات معروفة</p>
+              <p className="mt-0.5 text-[11px] text-ink/50 num">فُحص {meds.length} مستحضر نشط: {meds.join("، ")}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className={cx("flex items-center gap-2.5 rounded-xl px-4 py-3", severe ? "bg-clay-50" : "bg-honey-50")}>
+              <IcAlert size={18} className={severe ? "text-clay-600" : "text-honey-700"} />
+              <p className={cx("text-xs font-bold", severe ? "text-clay-700" : "text-honey-700")}>
+                {res!.allergyHits.length > 0 ? `تنبيه حساسية + ` : ""}{all.length} تنبيه دوائي يتطلب مراجعة الخطة
+              </p>
+            </div>
+            <div className="space-y-2">
+              {all.map((h, i) => {
+                const meta = SEVERITY_META[h.severity];
+                return (
+                  <div key={i} className="flex items-start gap-3 rounded-xl border border-line px-4 py-3 transition hover:border-pine-200">
+                    <Tag tone={meta.tone}>{meta.label}</Tag>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-ink">{h.kind === "allergy" ? `${h.drugA} ⟵ ${h.drugB}` : `${h.drugA} ↔ ${h.drugB}`}</p>
+                      <p className="mt-0.5 text-[11px] leading-5 text-ink/60">{h.recommendation}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -220,6 +309,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
 
       {/* tab bodies */}
       {tab === "overview" && (
+        <div className="space-y-5">
         <div className="grid gap-5 xl:grid-cols-[1.2fr_1fr]">
           <Reveal delay={160}>
             <div className="card p-5">
@@ -260,6 +350,10 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
               )}
             </div>
           </Reveal>
+        </div>
+        <Reveal delay={240}>
+          <SafetyCard patient={patient} rxs={rxs} />
+        </Reveal>
         </div>
       )}
 

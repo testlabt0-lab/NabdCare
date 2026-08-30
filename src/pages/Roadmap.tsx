@@ -33,10 +33,10 @@ const FEATURES: Feature[] = [
     summary: "ربط إصدار الوصفات بمنصة «وصفتي» الصحية مع QR للصرف من الصيدليات وتتبع حالة الصرف.",
     value: "يلغي الوصفات الورقية المفقودة، ويرفع الامتثال التنظيمي، ويعطي الطبيب رؤية اكتمال العلاج.",
     tech: ["SFDA API", "HL7 FHIR R4", "QR الديناميكي"] },
-  { id: "interactions", title: "فاحص التفاعلات الدوائية", domain: "clinical", release: 1, impact: 5, effort: 3, weeks: 4,
+  { id: "interactions", title: "فاحص التفاعلات الدوائية", domain: "clinical", release: 0, impact: 5, effort: 3, weeks: 4,
     summary: "تحذير فوري قبل توقيع الوصفة عند تعارض دواء مع حساسية مسجلة أو دواء آخر في ملف المريض.",
     value: "يمنع أخطاء الدواء الضارة — أكثر سبب قابل للتجنب لدخول الطوارئ.",
-    tech: ["RxNorm", "OpenFDA", "محرك قواعد"] },
+    tech: ["قاعدة تفاعلات محلية", "تدقيق الفحوص", "حظر الصرف الشديد"] },
   { id: "vitals", title: "خط العلامات الحيوي", domain: "clinical", release: 1, impact: 4, effort: 2, weeks: 3,
     summary: "رسوم ضغط/سكر/وزن عبر الزمن مع نطاقات طبيعية ملوّنة، وإدخال ذاتي للمريض من بوابته بين الزيارات.",
     value: "قرارات مبنية على منحنى لا على قراءة يوم الزيارة فقط.",
@@ -106,7 +106,7 @@ const ENABLERS = [
 const DONE = [
   "دخول آمن بجلسات وأدوار", "RBAC وتدقيق متسلسل", "سجل مرضى كامل", "جدول مواعيد أسبوعي",
   "مراسلة مشفّرة لحظية", "وصفات وسجلات طبية", "وضع خصوصية فوري", "خلفية NestJS + PostgreSQL",
-  "دليل API ودليل بنية",
+  "دليل API ودليل بنية", "فاحص التفاعلات الدوائية",
 ];
 
 /* ================= votes ================= */
@@ -128,7 +128,7 @@ function Matrix({ domain, onPick }: { domain: Domain | "all"; onPick: (id: strin
   const [hover, setHover] = useState<Feature | null>(null);
   const X = (effort: number) => 88 - (effort - 1) * 19;
   const Y = (impact: number) => 85 - (impact - 1) * 17.5;
-  const pts = FEATURES.filter((f) => domain === "all" || f.domain === domain);
+  const pts = FEATURES.filter((f) => f.release > 0 && (domain === "all" || f.domain === domain));
 
   return (
     <div className="card grid gap-0 overflow-hidden lg:grid-cols-[1fr_240px]">
@@ -263,8 +263,8 @@ export default function Roadmap() {
   const [flashId, setFlashId] = useState<string | null>(null);
   const flashTimer = useRef<number | null>(null);
 
-  const totalWeeks = useMemo(() => FEATURES.reduce((s, f) => s + f.weeks, 0), []);
-  const quickWins = FEATURES.filter((f) => f.impact >= 4 && f.effort <= 2).length;
+  const totalWeeks = useMemo(() => FEATURES.filter((f) => f.release > 0).reduce((s, f) => s + f.weeks, 0), []);
+  const quickWins = FEATURES.filter((f) => f.release > 0 && f.impact >= 4 && f.effort <= 2).length;
 
   const vote = (id: string) => {
     setMyVotes((v) => {

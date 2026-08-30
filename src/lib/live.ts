@@ -5,6 +5,7 @@
  */
 import { io, type Socket } from "socket.io-client";
 import { getApiBase } from "./mode";
+import type { InteractionResult } from "./interactions";
 import { ApiError } from "./sim";
 import type {
   User, Patient, Appointment, ApptStatus, Message, Prescription,
@@ -282,6 +283,16 @@ export async function markConversationRead(): Promise<void> {
 
 export async function simulateDoctorReply(): Promise<Message> {
   throw new ApiError("في الوضع الحي تأتي الردود من الأطباء فعليًا عبر المقبس اللحظي");
+}
+
+/* ---- drug interactions (real endpoint: GET /interactions/check) ---- */
+
+export async function checkInteractions(drugs: string[], allergies: string[] = []): Promise<InteractionResult> {
+  const qs = new URLSearchParams();
+  const d = drugs.map((x) => x.trim()).filter(Boolean);
+  if (d.length) qs.set("drugs", d.join("|"));
+  if (allergies.length) qs.set("allergies", allergies.join("|"));
+  return http<InteractionResult>(`/interactions/check?${qs.toString()}`);
 }
 
 /* ================= realtime (Socket.IO) ================= */

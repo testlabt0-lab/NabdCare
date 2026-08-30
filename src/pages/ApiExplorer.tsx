@@ -47,6 +47,12 @@ const CATALOG: Group[] = [
     ],
   },
   {
+    key: "safety", title: "السلامة الدوائية", eps: [
+      { m: "GET", p: "/interactions/check?drugs=&allergies=", roles: ["الكل"], d: "فحص فوري: أزواج تفاعلات من جدول drug_interaction + تصالح الحساسية عبر allergyClass — كل فحص مُعلَّم يُدوَّن في التدقيق", body: `drugs=وارفارين|أسبرين&allergies=بنسلين  (القيم مفصولة بـ |)` },
+      { m: "GET", p: "/interactions/catalog", roles: ["الكل"], d: "قاعدة الأدوية المرجعية (30 دواء) — تغذي قائمة الاقتراحات في نموذج الوصفة" },
+    ],
+  },
+  {
     key: "msg", title: "المراسلة الآمنة", eps: [
       { m: "GET", p: "/conversations", roles: ["طبيب", "مريض"], d: "محادثات المستخدم مع الطرف الآخر وعدد غير المقروء وآخر رسالة" },
       { m: "POST", p: "/conversations", roles: ["طبيب", "مريض"], d: "فتح قناة 1:1 (إنشاء أو جلب) — المريض يراسل الأطباء فقط", body: `{ "userId": "u_doc1" }` },

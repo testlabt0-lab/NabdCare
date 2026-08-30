@@ -169,3 +169,100 @@ export class PrescriptionsController {
     return this.service.setStatus(id, status, user);
   }
 }
+
+/* ================= drug interactions (DB-backed knowledge base) ================= */
+
+const ALLERGY_ALIASES: Record<string, string> = {
+  "بنسلين": "بنسلين", "البنسلين": "بنسلين",
+  "أسبرين": "أسبرين", "الأسبرين": "أسبرين",
+  "مسكنات": "أسبرين", "مضادات الالتهاب غير الستيرويدية": "أسبرين",
+};
+
+const norm = (s: string) => s.trim().replace(/[\u064B-\u0652]/g, "");
+
+export class InteractionsService {
+  constructor(private prisma: PrismaService, private audit: AuditService) {}
+
+  async catalog() {
+    return this.prisma.drug.findMany({ orderBy: { name: "asc" } });
+  }
+
+  async check(drugsRaw: string, allergiesRaw: string, actor: JwtPayload) {
+    const drugs = (drugsRaw ?? "").split("|").map(norm).filter(Boolean);
+    const allergies = (allergiesRaw ?? "").split("|").map(norm).filter(Boolean);
+    const [drugRows, pairs] = await Promise.all([
+      this.prisma.drug.findMany(),
+      this.prisma.drugInteraction.findMany(),
+    ]);
+
+    const match = (input: string) =>
+      drugRows.find((d) => norm(d.name).includes(input) || input.includes(norm(d.name))) ?? null;
+
+    const hits: any[] = [];
+    const allergyHits: any[] = [];
+
+    for (let i = 0; i < drugs.length; i++) {
+      const di = match(drugs[i]);
+      if (di?.allergyClass) {
+        for (const al of allergies) {
+          const cls = ALLERGY_ALIASES[al];
+          if (cls && cls === di.allergyClass) {
+            allergyHits.push({
+              kind: "allergy", drugA: di.name, drugB: `حساسية ${al}`, severity: "severe",
+              mechanism: `المريض لديه حساسية مسجلة من «${al}» والدواء من عائلة ${di.allergyClass}`,
+              recommendation: "ممنوع الصرف — اختر بديلًا من عائلة أخرى ووثّق التنبيه",
+            });
+          }
+        }
+      }
+      for (let j = i + 1; j < drugs.length; j++) {
+        const dj = match(drugs[j]);
+        if (!di || !dj) continue;
+        const p = pairs.find((x) =>
+          ((x.drugA.includes(di.name) || di.name.includes(x.drugA)) && (x.drugB.includes(dj.name) || dj.name.includes(x.drugB))) ||
+          ((x.drugA.includes(dj.name) || dj.name.includes(x.drugA)) && (x.drugB.includes(di.name) || di.name.includes(x.drugB))),
+        );
+        if (p) {
+          hits.push({
+            kind: "pair", drugA: di.name, drugB: dj.name,
+            severity: p.severity.toLowerCase(),
+            mechanism: p.mechanism, recommendation: p.recommendation,
+          });
+        }
+      }
+    }
+
+    const rank: Record<string, number> = { severe: 0, moderate: 1, mild: 2 };
+    hits.sort((a, b) => rank[a.severity] - rank[b.severity]);
+
+    if (hits.length + allergyHits.length > 0) {
+      const severe = allergyHits.length > 0 || hits.some((h) => h.severity === "severe");
+      await this.audit.write({
+        userId: actor.sub, actorName: actor.name, action: "فحص تفاعلات دوائية",
+        details: `${drugs.join("، ")} ← ${hits.length} تفاعل و${allergyHits.length} تنبيه حساسية`,
+        severity: severe ? Severity.CRITICAL : Severity.WARNING,
+      });
+    }
+    return { hits, allergyHits, drugsChecked: drugs, checkedAt: new Date().toISOString() };
+  }
+}
+
+@Controller("interactions")
+@UseGuards(JwtAuthGuard)
+export class InteractionsController {
+  constructor(private service: InteractionsService) {}
+
+  @Get("catalog")
+  catalog() {
+    return this.service.catalog();
+  }
+
+  @Get("check")
+  check(
+    @Query("drugs") drugs: string,
+    @Query("allergies") allergies: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.service.check(drugs, allergies, user);
+  }
+}

@@ -1,15 +1,83 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
-import { ApiError, type StaffInfo } from "../lib/api";
+import { ApiError, DRUG_DB, SEVERITY_META, type InteractionResult, type StaffInfo } from "../lib/api";
 import type { MedItem, Patient, Prescription } from "../lib/types";
-import { cx, fmtDate } from "../lib/utils";
+import { cx, fmtDate, fmtClock } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, SkeletonRows, Tag, useToast } from "../components/ui";
-import { IcCheck, IcCopy, IcPill, IcPlus, IcSearch, IcTrash } from "../components/icons";
+import { IcAlert, IcCheck, IcCopy, IcInfo, IcPill, IcPlus, IcSearch, IcShieldCheck, IcTrash } from "../components/icons";
+
+/* ================= safety panel (drug interactions) ================= */
+
+function SafetyPanel({ safety, checking }: { safety: InteractionResult | null; checking: boolean }) {
+  if (checking) {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-line bg-mist/50 px-4 py-3.5">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-pine-300 border-t-pine-600" />
+        <p className="text-xs font-bold text-ink/55">جارٍ فحص التفاعلات الدوائية والحساسية…</p>
+      </div>
+    );
+  }
+  if (!safety || safety.drugsChecked.length < 1) return null;
+  const severe = safety.allergyHits.length > 0 || safety.hits.some((h) => h.severity === "severe");
+  const moderate = safety.hits.filter((h) => h.severity === "moderate");
+  const mild = safety.hits.filter((h) => h.severity === "mild");
+  const all = [...safety.allergyHits, ...safety.hits];
+
+  if (all.length === 0) {
+    return (
+      <div className="anim-scale flex items-center gap-3 rounded-xl border border-pine-200 bg-pine-50 px-4 py-3.5">
+        <IcShieldCheck size={20} className="shrink-0 text-pine-600" />
+        <div className="flex-1">
+          <p className="text-xs font-bold text-pine-700">فحص السلامة الدوائية: لا تفاعلات معروفة</p>
+          <p className="mt-0.5 text-[10px] text-ink/45 num">فُحصت {safety.drugsChecked.length} مادة ضد قاعدة {DRUG_DB.length} دواء — {fmtClock(safety.checkedAt)}</p>
+        </div>
+        <Tag tone="pine">آمن</Tag>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cx("anim-scale overflow-hidden rounded-xl border", severe ? "border-clay-500/40" : "border-honey-500/40")}>
+      <div className={cx("flex items-center gap-3 px-4 py-3", severe ? "bg-clay-50" : "bg-honey-50")}>
+        <IcAlert size={20} className={cx("shrink-0", severe ? "text-clay-600" : "text-honey-700")} />
+        <div className="flex-1">
+          <p className={cx("text-xs font-bold", severe ? "text-clay-700" : "text-honey-700")}>
+            {safety.allergyHits.length > 0
+              ? `تنبيه حساسية حرج + ${safety.hits.length} تفاعل دوائي`
+              : `${safety.hits.length} تفاعل دوائي مكتشف`}
+          </p>
+          <p className="mt-0.5 text-[10px] text-ink/45 num">فُحصت {safety.drugsChecked.length} مادة — {fmtClock(safety.checkedAt)} · سُجّل الفحص في التدقيق</p>
+        </div>
+        {severe && <Tag tone="clay">مانع صرف</Tag>}
+      </div>
+      <div className="max-h-56 divide-y divide-line/70 overflow-y-auto bg-white">
+        {all.map((h, i) => {
+          const meta = SEVERITY_META[h.severity];
+          return (
+            <div key={i} className="flex items-start gap-3 px-4 py-3">
+              <Tag tone={meta.tone}>{meta.label}</Tag>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-ink">
+                  {h.kind === "allergy" ? `${h.drugA} ⟵ ${h.drugB}` : `${h.drugA} ↔ ${h.drugB}`}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-5 text-ink/60">{h.mechanism}</p>
+                <p className="mt-1 flex items-start gap-1 text-[11px] font-semibold text-pine-700">
+                  <IcInfo size={12} className="mt-0.5 shrink-0" /> {h.recommendation}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+        {moderate.length === 0 && mild.length === 0 && null}
+      </div>
+    </div>
+  );
+}
 
 /* ================= create modal ================= */
 
-function RxModal({ patients, onClose, onDone }: { patients: Patient[]; onClose: () => void; onDone: () => void }) {
+function RxModal({ patients, rxs, onClose, onDone }: { patients: Patient[]; rxs: Prescription[]; onClose: () => void; onDone: () => void }) {
   const { push } = useToast();
   const [patientId, setPatientId] = useState(patients[0]?.id ?? "");
   const [diagnosis, setDiagnosis] = useState("");
@@ -17,15 +85,45 @@ function RxModal({ patients, onClose, onDone }: { patients: Patient[]; onClose: 
   const [items, setItems] = useState<MedItem[]>([{ name: "", dose: "", frequency: "", duration: "7 أيام" }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [safety, setSafety] = useState<InteractionResult | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const patient = patients.find((p) => p.id === patientId);
+  /* current active meds of this patient (context for the checker) */
+  const activeMeds = useMemo(
+    () => rxs.filter((r) => r.patientId === patientId && r.status === "active").flatMap((r) => r.items.map((i) => i.name)),
+    [rxs, patientId]
+  );
 
   const setItem = (i: number, patch: Partial<MedItem>) =>
     setItems((arr) => arr.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+
+  /* live safety check — debounced, evaluates new items + patient's active meds + allergies */
+  const namesKey = items.map((i) => i.name.trim()).join("|");
+  useEffect(() => {
+    const newNames = items.map((i) => i.name.trim()).filter(Boolean);
+    const all = [...newNames, ...activeMeds];
+    if (all.length === 0) { setSafety(null); return; }
+    setChecking(true);
+    const t = window.setTimeout(() => {
+      api.checkInteractions(all, patient?.allergies ?? [])
+        .then(setSafety)
+        .catch(() => {})
+        .finally(() => setChecking(false));
+    }, 450);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namesKey, patientId, rxs]);
+
+  const blocked = !!safety && (safety.allergyHits.length > 0 || safety.hits.some((h) => h.severity === "severe"));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const clean = items.filter((it) => it.name.trim() && it.dose.trim());
     if (!diagnosis.trim()) { setErr("أدخل التشخيص"); return; }
     if (clean.length === 0) { setErr("أضف مستحضرًا واحدًا على الأقل باسم وجرعة"); return; }
+    if (checking) { setErr("انتظر اكتمال فحص السلامة الدوائية"); return; }
+    if (blocked) { setErr("يوجد مانع صرف شديد (حساسية أو تفاعل خطير) — عالج تنبيهات السلامة أولًا"); return; }
     setBusy(true); setErr("");
     try {
       await api.createPrescription({ patientId, diagnosis, items: clean, notes: notes || undefined });
@@ -61,9 +159,12 @@ function RxModal({ patients, onClose, onDone }: { patients: Patient[]; onClose: 
           </button>
         </div>
         <div className="space-y-2">
+          <datalist id="nabd-drugs">
+            {DRUG_DB.map((d) => <option key={d.name} value={d.name}>{d.nameEn}</option>)}
+          </datalist>
           {items.map((it, i) => (
             <div key={i} className="anim-fade grid grid-cols-[1.4fr_0.8fr_1fr_0.8fr_auto] items-center gap-2">
-              <input className="field py-2 text-xs" placeholder="اسم الدواء" value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} />
+              <input list="nabd-drugs" className="field py-2 text-xs" placeholder="اسم الدواء — اكتب للتفعيل الفاحص" value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} />
               <input className="field py-2 text-xs" placeholder="الجرعة" value={it.dose} onChange={(e) => setItem(i, { dose: e.target.value })} />
               <input className="field py-2 text-xs" placeholder="التكرار" value={it.frequency} onChange={(e) => setItem(i, { frequency: e.target.value })} />
               <input className="field py-2 text-xs" placeholder="المدة" value={it.duration} onChange={(e) => setItem(i, { duration: e.target.value })} />
@@ -76,6 +177,14 @@ function RxModal({ patients, onClose, onDone }: { patients: Patient[]; onClose: 
         </div>
       </div>
 
+      <SafetyPanel safety={safety} checking={checking} />
+      {activeMeds.length > 0 && !checking && (
+        <p className="flex items-center gap-1.5 text-[10px] text-ink/40">
+          <IcPill size={11} className="text-pine-600" />
+          يشمل الفحص {activeMeds.length} مستحضرًا نشطًا في وصفات المريض الحالية + {patient?.allergies.length ?? 0} حساسية مسجلة
+        </p>
+      )}
+
       <div>
         <label className="field-label">تعليمات للمريض</label>
         <textarea className="field min-h-16 resize-y" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="تحذيرات، تفاعلات، تعليمات الاستخدام…" />
@@ -84,7 +193,9 @@ function RxModal({ patients, onClose, onDone }: { patients: Patient[]; onClose: 
       {err && <p className="anim-scale rounded-lg bg-clay-50 px-3.5 py-2.5 text-xs font-semibold text-clay-700">{err}</p>}
       <div className="flex justify-end gap-2 border-t border-line pt-4">
         <Btn type="button" variant="ghost" onClick={onClose}>إلغاء</Btn>
-        <Btn type="submit" loading={busy}><IcPill size={15} /> إصدار الوصفة</Btn>
+        <Btn type="submit" loading={busy} disabled={blocked || checking}>
+          {blocked ? <IcAlert size={15} /> : <IcPill size={15} />} {blocked ? "الصرف ممنوع — راجع التنبيهات" : "إصدار الوصفة"}
+        </Btn>
       </div>
     </form>
   );
@@ -271,7 +382,7 @@ export default function Prescriptions() {
 
       {creating && (
         <Modal title="إصدار وصفة جديدة" subtitle="تُرسل إشعارات فورية للمريض وتُسجَّل في التدقيق" onClose={() => setCreating(false)} wide>
-          <RxModal patients={patients} onClose={() => setCreating(false)} onDone={() => { setCreating(false); void reload(); }} />
+          <RxModal patients={patients} rxs={rxs ?? []} onClose={() => setCreating(false)} onDone={() => { setCreating(false); void reload(); }} />
         </Modal>
       )}
     </div>

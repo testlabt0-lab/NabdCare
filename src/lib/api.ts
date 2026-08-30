@@ -10,6 +10,8 @@ import { resolveMode, activeModeSync } from "./mode";
 
 export { ApiError } from "./sim";
 export type { StaffInfo, ConversationView } from "./sim";
+export type { InteractionResult, InteractionHit, InteractionSeverity } from "./interactions";
+export { DRUG_DB, SEVERITY_META } from "./interactions";
 export { activeModeSync, resolveMode };
 
 type Api = typeof sim;
@@ -64,3 +66,6 @@ export const listAudit: Api["listAudit"] = (...a) => impl().then((m) => m.listAu
 export const exportData: Api["exportData"] = (...a) => impl().then((m) => m.exportData(...a));
 export const resetData: Api["resetData"] = (...a) => impl().then((m) => m.resetData(...a));
 export const tableStats: Api["tableStats"] = (...a) => impl().then((m) => m.tableStats(...a));
+
+/* ---- drug interactions ---- */
+export const checkInteractions: Api["checkInteractions"] = (...a) => impl().then((m) => m.checkInteractions(...a));

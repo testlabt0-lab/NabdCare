@@ -248,3 +248,29 @@ model Setting {
   value     Json
   updatedAt DateTime @updatedAt
 }
+
+// ---------- drug safety knowledge base ----------
+
+enum IntSeverity {
+  SEVERE
+  MODERATE
+  MILD
+}
+
+model Drug {
+  id           String  @id @default(cuid())
+  name         String  @unique // Arabic generic name
+  nameEn       String
+  allergyClass String? // e.g. "بنسلين" — matched against patient allergies
+}
+
+model DrugInteraction {
+  id             String      @id @default(cuid())
+  drugA          String
+  drugB          String
+  severity       IntSeverity
+  mechanism      String
+  recommendation String
+
+  @@index([drugA, drugB])
+}

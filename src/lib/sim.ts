@@ -8,6 +8,7 @@ import type {
   MedicalRecord, AuditEntry, AppNotification, Settings, DB, Session, MedItem, Role,
 } from "./types";
 import { delay, hash, uid } from "./utils";
+import { evaluateInteractions, type InteractionResult } from "./interactions";
 
 export class ApiError extends Error {}
 
@@ -413,4 +414,25 @@ export async function tableStats(): Promise<{ table: string; count: number }[]> 
     { table: "الرسائل", count: db.messages.length },
     { table: "سجل التدقيق", count: db.audit.length },
   ];
+}
+
+/* ================= drug interaction checker ================= */
+
+/** Evaluates a drug set against the knowledge base + patient allergies; every flagged check is audited */
+export async function checkInteractions(drugs: string[], allergies: string[] = []): Promise<InteractionResult> {
+  const u = requireAuth();
+  await delay(280);
+  const res = evaluateInteractions(drugs, allergies);
+  const total = res.hits.length + res.allergyHits.length;
+  if (total > 0) {
+    const db = getDB();
+    const severe = res.allergyHits.length > 0 || res.hits.some((h) => h.severity === "severe");
+    auditPush(
+      db, u.id, u.name, "فحص تفاعلات دوائية",
+      `${drugs.filter(Boolean).join("، ")} ← ${res.hits.length} تفاعل و${res.allergyHits.length} تنبيه حساسية`,
+      severe ? "critical" : "warning"
+    );
+    persist();
+  }
+  return res;
 }
