@@ -13,11 +13,12 @@ import Appointments from "./pages/Appointments";
 import Messages from "./pages/Messages";
 import Prescriptions from "./pages/Prescriptions";
 import Admin, { AuditPage } from "./pages/Admin";
+import Architecture from "./pages/Architecture";
 
 const ACCESS: Record<Role, Page[]> = {
-  doctor: ["dashboard", "patients", "patient", "appointments", "messages", "prescriptions", "audit"],
-  patient: ["dashboard", "appointments", "messages", "prescriptions", "profile", "patient"],
-  admin: ["dashboard", "patients", "patient", "appointments", "prescriptions", "admin", "audit"],
+  doctor: ["dashboard", "patients", "patient", "appointments", "messages", "prescriptions", "audit", "architecture"],
+  patient: ["dashboard", "appointments", "messages", "prescriptions", "profile", "patient", "architecture"],
+  admin: ["dashboard", "patients", "patient", "appointments", "prescriptions", "admin", "audit", "architecture"],
 };
 
 function BootSplash() {
@@ -71,6 +72,7 @@ function Shell() {
       case "prescriptions": return <Prescriptions />;
       case "admin": return <Admin />;
       case "audit": return <AuditPage />;
+      case "architecture": return <Architecture />;
       case "profile": return <ProfileResolver nav={setRoute} />;
       default: return <Dashboard nav={setRoute} />;
     }

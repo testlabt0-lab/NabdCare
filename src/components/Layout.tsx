@@ -4,12 +4,12 @@ import * as api from "../lib/api";
 import type { AppNotification, Patient, Role } from "../lib/types";
 import { cx, timeAgo, weekStart, isoDate } from "../lib/utils";
 import {
-  IcBell, IcCalendar, IcChat, IcDb, IcGrid, IcLogout, IcPill, IcPulse, IcSearch,
+  IcBell, IcCalendar, IcChat, IcDb, IcGrid, IcLayers, IcLogout, IcPill, IcPulse, IcSearch,
   IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
 } from "./icons";
 import { Avatar, PName } from "./ui";
 
-export type Page = "dashboard" | "patients" | "patient" | "appointments" | "messages" | "prescriptions" | "admin" | "audit" | "profile";
+export type Page = "dashboard" | "patients" | "patient" | "appointments" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture";
 export interface Route { page: Page; param?: string }
 
 interface NavItem { key: Page; label: string; icon: (p: { size?: number }) => ReactNode; roles: Role[]; badge?: number }
@@ -23,6 +23,7 @@ const NAV: Omit<NavItem, "badge">[] = [
   { key: "profile", label: "ملفي الصحي", icon: (p) => <IcUser {...p} />, roles: ["patient"] },
   { key: "admin", label: "الإدارة والأمان", icon: (p) => <IcDb {...p} />, roles: ["admin"] },
   { key: "audit", label: "السجل الأمني", icon: (p) => <IcShield {...p} />, roles: ["doctor", "admin"] },
+  { key: "architecture", label: "البنية والتقنية", icon: (p) => <IcLayers {...p} />, roles: ["doctor", "patient", "admin"] },
 ];
 
 export function Layout({ route, nav, children }: { route: Route; nav: (r: Route) => void; children: ReactNode }) {
@@ -79,6 +80,7 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
   const pageTitle: Record<Page, string> = {
     dashboard: "لوحة التحكم", patients: "سجل المرضى", patient: "ملف المريض", appointments: role === "patient" ? "مواعيدي" : "جدول المواعيد",
     messages: "المراسلة الآمنة", prescriptions: "الوصفات الطبية", admin: "الإدارة والأمان", audit: "السجل الأمني", profile: "ملفي الصحي",
+    architecture: "البنية والتقنية",
   };
 
   const sidebar = (
