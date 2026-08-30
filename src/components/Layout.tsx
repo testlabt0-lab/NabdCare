@@ -171,7 +171,7 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* topbar */}
-        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-white/85 px-4 backdrop-blur lg:px-7">
+        <header className="relative z-50 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-white/85 px-4 backdrop-blur lg:px-7">
           <button className="rounded-lg p-2 text-ink/55 hover:bg-mist lg:hidden" onClick={() => setMobileOpen(true)} aria-label="القائمة">
             <IcGrid size={20} />
           </button>
