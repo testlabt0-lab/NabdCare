@@ -1,0 +1,281 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAuth } from "../context/AuthContext";
+import * as api from "../lib/api";
+import type { AppNotification, Patient, Role } from "../lib/types";
+import { cx, timeAgo, weekStart, isoDate } from "../lib/utils";
+import {
+  IcBell, IcCalendar, IcChat, IcDb, IcGrid, IcLogout, IcPill, IcPulse, IcSearch,
+  IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
+} from "./icons";
+import { Avatar, PName } from "./ui";
+
+export type Page = "dashboard" | "patients" | "patient" | "appointments" | "messages" | "prescriptions" | "admin" | "audit" | "profile";
+export interface Route { page: Page; param?: string }
+
+interface NavItem { key: Page; label: string; icon: (p: { size?: number }) => ReactNode; roles: Role[]; badge?: number }
+
+const NAV: Omit<NavItem, "badge">[] = [
+  { key: "dashboard", label: "لوحة التحكم", icon: (p) => <IcGrid {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "patients", label: "المرضى", icon: (p) => <IcUsers {...p} />, roles: ["doctor", "admin"] },
+  { key: "appointments", label: "المواعيد", icon: (p) => <IcCalendar {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "messages", label: "الرسائل", icon: (p) => <IcChat {...p} />, roles: ["doctor", "patient"] },
+  { key: "prescriptions", label: "الوصفات", icon: (p) => <IcPill {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "profile", label: "ملفي الصحي", icon: (p) => <IcUser {...p} />, roles: ["patient"] },
+  { key: "admin", label: "الإدارة والأمان", icon: (p) => <IcDb {...p} />, roles: ["admin"] },
+  { key: "audit", label: "السجل الأمني", icon: (p) => <IcShield {...p} />, roles: ["doctor", "admin"] },
+];
+
+export function Layout({ route, nav, children }: { route: Route; nav: (r: Route) => void; children: ReactNode }) {
+  const { user, logout, privacy, togglePrivacy } = useAuth();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifs, setNotifs] = useState<AppNotification[]>([]);
+  const [unreadMsgs, setUnreadMsgs] = useState(0);
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Patient[]>([]);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      api.listNotifications().then((n) => alive && setNotifs(n)).catch(() => {});
+      api.listConversations().then((cs) => alive && setUnreadMsgs(cs.reduce((s, c) => s + c.unread, 0))).catch(() => {});
+    };
+    load();
+    const t = window.setInterval(load, 25000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [route]);
+
+  useEffect(() => {
+    const h = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setQ("");
+    };
+    window.addEventListener("mousedown", h);
+    return () => window.removeEventListener("mousedown", h);
+  }, []);
+
+  useEffect(() => {
+    if (q.trim().length < 2) { setHits([]); return; }
+    let alive = true;
+    const t = window.setTimeout(() => {
+      api.listPatients().then((ps) => {
+        if (!alive) return;
+        const s = q.trim();
+        setHits(ps.filter((p) => p.name.includes(s) || p.nationalId.includes(s) || p.phone.includes(s)).slice(0, 6));
+      }).catch(() => {});
+    }, 250);
+    return () => { alive = false; window.clearTimeout(t); };
+  }, [q]);
+
+  const unreadNotifs = notifs.filter((n) => !n.read).length;
+  const role = user!.role;
+  const today = useMemo(() => isoDate(weekStart(new Date())), []);
+
+  const items = NAV.filter((n) => n.roles.includes(role)).map((n) => ({
+    ...n,
+    badge: n.key === "messages" ? unreadMsgs : undefined,
+  }));
+
+  const pageTitle: Record<Page, string> = {
+    dashboard: "لوحة التحكم", patients: "سجل المرضى", patient: "ملف المريض", appointments: role === "patient" ? "مواعيدي" : "جدول المواعيد",
+    messages: "المراسلة الآمنة", prescriptions: "الوصفات الطبية", admin: "الإدارة والأمان", audit: "السجل الأمني", profile: "ملفي الصحي",
+  };
+
+  const sidebar = (
+    <aside className="pattern-cross flex h-full w-[248px] shrink-0 flex-col bg-pine-950 text-pine-100">
+      <div className="flex items-center gap-3 px-5 pb-5 pt-6">
+        <span className="relative flex h-11 w-11 items-center justify-center rounded-xl bg-pine-800 text-pine-300">
+          <IcPulse size={24} />
+          <span className="absolute -bottom-0.5 -end-0.5 h-3 w-3 rounded-full border-2 border-pine-950 bg-pine-400 pulse-dot" />
+        </span>
+        <div>
+          <p className="font-display text-2xl font-bold leading-6 text-white">نَبض</p>
+          <p className="text-[10px] font-medium text-pine-300/80">منصة العيادة الآمنة</p>
+        </div>
+      </div>
+
+      <div className="mx-5 mb-4 flex items-center gap-2 rounded-lg bg-pine-900/70 px-3 py-2 text-[11px] text-pine-300">
+        <IcShieldCheck size={14} className="text-pine-400" />
+        <span>قناة مشفّرة · جلسة موثّقة</span>
+        <span className="ms-auto h-1.5 w-1.5 rounded-full bg-pine-400 pulse-dot" />
+      </div>
+
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3">
+        <p className="px-2.5 pb-1.5 pt-2 text-[10px] font-bold tracking-wide text-pine-300/60">القوائم</p>
+        {items.map((it) => {
+          const active = route.page === it.key || (it.key === "patients" && route.page === "patient") || (it.key === "profile" && route.page === "patient" && role === "patient");
+          return (
+            <button
+              key={it.key}
+              onClick={() => { nav({ page: it.key }); setMobileOpen(false); }}
+              className={cx(
+                "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                active ? "bg-pine-800 text-white shadow-inner" : "text-pine-200/85 hover:bg-pine-900 hover:text-white"
+              )}
+            >
+              <span className={cx("transition-colors", active ? "text-pine-300" : "text-pine-400/80 group-hover:text-pine-300")}>{it.icon({ size: 19 })}</span>
+              {it.label}
+              {it.badge ? (
+                <span className="ms-auto rounded-full bg-clay-500 px-1.5 py-0.5 text-[10px] font-bold leading-3 text-white num">{it.badge}</span>
+              ) : active ? (
+                <span className="ms-auto h-1.5 w-1.5 rounded-full bg-pine-400" />
+              ) : null}
+            </button>
+          );
+        })}
+
+        <div className="mx-2 mt-5 rounded-xl border border-pine-800 bg-pine-900/60 p-3.5">
+          <p className="font-display text-sm font-bold text-white">مواعيد هذا الأسبوع</p>
+          <p className="mt-0.5 text-[11px] leading-5 text-pine-300/80">
+            تبدأ من السبت — راجع الجدول قبل بداية العيادة.
+          </p>
+          <button onClick={() => { nav({ page: "appointments", param: today }); setMobileOpen(false); }}
+            className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-pine-700 px-3 py-1.5 text-[11px] font-semibold text-pine-100 transition hover:bg-pine-600">
+            <IcCalendar size={13} /> فتح الجدول
+          </button>
+        </div>
+      </nav>
+
+      <div className="border-t border-pine-800/80 p-4">
+        <div className="flex items-center gap-3">
+          <Avatar name={user!.name} color={user!.color} size={38} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-white">{user!.name}</p>
+            <p className="truncate text-[11px] text-pine-300/80">{role === "doctor" ? user!.specialty : role === "admin" ? "إدارة العيادة" : "مريض"}</p>
+          </div>
+          <button onClick={() => logout()} title="تسجيل الخروج"
+            className="rounded-lg p-2 text-pine-300 transition hover:bg-pine-900 hover:text-clay-500">
+            <IcLogout size={18} />
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-mist">
+      <div className="hidden lg:block">{sidebar}</div>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-[60] lg:hidden">
+          <div className="anim-fade absolute inset-0 bg-pine-950/60" onClick={() => setMobileOpen(false)} />
+          <div className="anim-slide-start absolute inset-y-0 start-0">{sidebar}</div>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* topbar */}
+        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-white/85 px-4 backdrop-blur lg:px-7">
+          <button className="rounded-lg p-2 text-ink/55 hover:bg-mist lg:hidden" onClick={() => setMobileOpen(true)} aria-label="القائمة">
+            <IcGrid size={20} />
+          </button>
+          <div className="min-w-0">
+            <h1 className="font-display truncate text-lg font-bold leading-6 text-ink lg:text-xl">{pageTitle[route.page]}</h1>
+            <p className="hidden text-[11px] text-ink/40 sm:block">{new Intl.DateTimeFormat("ar-u-nu-latn", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}</p>
+          </div>
+
+          <div className="ms-auto flex items-center gap-1.5 sm:gap-2">
+            {/* global search */}
+            <div ref={searchRef} className="relative hidden md:block">
+              <IcSearch size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink/35" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="ابحث باسم المريض أو الهوية…"
+                className="field w-64 rounded-full py-2 ps-9 text-[13px]"
+              />
+              {q.trim().length >= 2 && (
+                <div className="anim-scale absolute start-0 top-full z-40 mt-2 w-72 overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+                  {hits.length === 0 ? (
+                    <p className="px-4 py-3 text-xs text-ink/45">لا نتائج مطابقة</p>
+                  ) : hits.map((p) => (
+                    <button key={p.id} onClick={() => { nav({ page: "patient", param: p.id }); setQ(""); }}
+                      className="flex w-full items-center gap-3 px-3.5 py-2.5 text-start transition hover:bg-pine-50">
+                      <Avatar name={p.name} color="#14654c" size={32} />
+                      <span className="min-w-0">
+                        <PName name={p.name} className="block truncate text-sm font-semibold text-ink" />
+                        <span className="block text-[11px] text-ink/45 num">{p.phone} · {p.city}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* privacy mode */}
+            <button
+              onClick={togglePrivacy}
+              title={privacy ? "إلغاء وضع الخصوصية" : "وضع الخصوصية — إخفاء أسماء المرضى"}
+              className={cx(
+                "relative flex items-center gap-1.5 rounded-full border px-3 py-2 text-[11px] font-bold transition-all",
+                privacy ? "border-honey-500/50 bg-honey-50 text-honey-700" : "border-line bg-white text-ink/50 hover:border-pine-300 hover:text-pine-700"
+              )}
+            >
+              {privacy ? <IcShieldCheck size={15} /> : <IcShield size={15} />}
+              <span className="hidden xl:inline">{privacy ? "الخصوصية مفعّلة" : "وضع الخصوصية"}</span>
+            </button>
+
+            {/* notifications */}
+            <div className="relative">
+              <button onClick={() => setNotifOpen((v) => !v)} aria-label="التنبيهات"
+                className={cx("relative rounded-full border p-2.5 transition-all", notifOpen ? "border-pine-300 bg-pine-50 text-pine-700" : "border-line bg-white text-ink/55 hover:border-pine-300 hover:text-pine-700")}>
+                <IcBell size={17} />
+                {unreadNotifs > 0 && (
+                  <span className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-clay-500 px-1 text-[9px] font-bold text-white num">{unreadNotifs}</span>
+                )}
+              </button>
+              {notifOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setNotifOpen(false)} />
+                  <div className="anim-scale absolute end-0 top-full z-40 mt-2 w-[min(88vw,340px)] overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+                    <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                      <p className="font-display text-sm font-bold">التنبيهات</p>
+                      {unreadNotifs > 0 && (
+                        <button onClick={() => api.markNotificationsRead().then(() => setNotifs((n) => n.map((x) => ({ ...x, read: true }))))}
+                          className="text-[11px] font-semibold text-pine-600 hover:underline">تعليم الكل كمقروء</button>
+                      )}
+                    </div>
+                    <div className="max-h-80 overflow-y-auto">
+                      {notifs.length === 0 ? (
+                        <p className="px-4 py-8 text-center text-xs text-ink/40">لا توجد تنبيهات</p>
+                      ) : notifs.slice(0, 12).map((n) => (
+                        <div key={n.id} className={cx("flex gap-3 border-b border-line/60 px-4 py-3 last:border-0", !n.read && "bg-pine-50/50")}>
+                          <span className={cx("mt-1 h-2 w-2 shrink-0 rounded-full", n.read ? "bg-ink/15" : n.kind === "message" ? "bg-sea-500" : n.kind === "rx" ? "bg-honey-500" : "bg-pine-500")} />
+                          <div className="min-w-0">
+                            <p className={cx("text-xs leading-5", n.read ? "text-ink/55" : "font-semibold text-ink")}>{n.text}</p>
+                            <p className="mt-0.5 text-[10px] text-ink/35 num">{timeAgo(n.at)}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <button onClick={() => nav({ page: role === "patient" ? "profile" : "dashboard" })} className="hidden sm:block">
+              <Avatar name={user!.name} color={user!.color} size={38} className="ring-2 ring-line transition hover:ring-pine-300" />
+            </button>
+          </div>
+        </header>
+
+        <main className="no-scrollbar flex-1 overflow-y-auto">
+          <div key={route.page + (route.param ?? "")} className="anim-fade mx-auto w-full max-w-[1400px] p-4 lg:p-7">
+            {children}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export function LogoMark({ size = 44 }: { size?: number }) {
+  return (
+    <span className="relative flex items-center justify-center rounded-2xl bg-pine-800 text-pine-300" style={{ width: size, height: size }}>
+      <IcStetho size={size * 0.55} />
+    </span>
+  );
+}
+
+export function CloseX() {
+  return <IcX size={18} />;
+}

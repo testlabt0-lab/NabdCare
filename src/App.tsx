@@ -1,5 +1,94 @@
+import { useEffect, useState } from "react";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ToastProvider, Spinner } from "./components/ui";
+import { Layout, type Page, type Route } from "./components/Layout";
+import * as api from "./lib/api";
+import type { Role } from "./lib/types";
+import { IcPulse } from "./components/icons";
+import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import Patients from "./pages/Patients";
+import PatientProfile from "./pages/PatientProfile";
+import Appointments from "./pages/Appointments";
+import Messages from "./pages/Messages";
+import Prescriptions from "./pages/Prescriptions";
+import Admin, { AuditPage } from "./pages/Admin";
+
+const ACCESS: Record<Role, Page[]> = {
+  doctor: ["dashboard", "patients", "patient", "appointments", "messages", "prescriptions", "audit"],
+  patient: ["dashboard", "appointments", "messages", "prescriptions", "profile", "patient"],
+  admin: ["dashboard", "patients", "patient", "appointments", "prescriptions", "admin", "audit"],
+};
+
+function BootSplash() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-mist">
+      <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-pine-900 text-pine-300 shadow-xl shadow-pine-900/20">
+        <IcPulse size={32} />
+        <span className="absolute -bottom-1 -end-1 h-4 w-4 rounded-full border-2 border-mist bg-pine-500 pulse-dot" />
+      </span>
+      <div className="text-center">
+        <p className="font-display text-2xl font-bold text-ink">نَبض</p>
+        <p className="mt-1 text-xs text-ink/45">جارٍ فتح القناة الآمنة…</p>
+      </div>
+    </div>
+  );
+}
+
+function ProfileResolver({ nav }: { nav: (r: Route) => void }) {
+  const { user } = useAuth();
+  const [pid, setPid] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    api.listPatients()
+      .then((ps) => setPid(ps.find((p) => p.userId === user!.id)?.id ?? null))
+      .catch(() => setPid(null));
+  }, [user]);
+  if (pid === undefined) return <Spinner label="جارٍ فتح ملفك الصحي…" />;
+  if (pid === null) return <Spinner label="لم يُعثر على ملف مريض مرتبط" />;
+  return <PatientProfile id={pid} nav={nav} />;
+}
+
+function Shell() {
+  const { user, booting } = useAuth();
+  const [route, setRoute] = useState<Route>({ page: "dashboard" });
+
+  useEffect(() => {
+    setRoute({ page: "dashboard" });
+  }, [user?.id]);
+
+  if (booting) return <BootSplash />;
+  if (!user) return <Login />;
+
+  const allowed = ACCESS[user.role];
+  const r: Route = allowed.includes(route.page) ? route : { page: "dashboard" };
+
+  const page = (() => {
+    switch (r.page) {
+      case "patients": return <Patients nav={setRoute} />;
+      case "patient": return <PatientProfile id={r.param ?? ""} nav={setRoute} />;
+      case "appointments": return <Appointments param={r.param} nav={setRoute} />;
+      case "messages": return <Messages param={r.param} nav={setRoute} />;
+      case "prescriptions": return <Prescriptions />;
+      case "admin": return <Admin />;
+      case "audit": return <AuditPage />;
+      case "profile": return <ProfileResolver nav={setRoute} />;
+      default: return <Dashboard nav={setRoute} />;
+    }
+  })();
+
+  return (
+    <Layout route={r} nav={setRoute}>
+      {page}
+    </Layout>
+  );
+}
+
 export default function App() {
   return (
-    <div/>
+    <ToastProvider>
+      <AuthProvider>
+        <Shell />
+      </AuthProvider>
+    </ToastProvider>
   );
 }

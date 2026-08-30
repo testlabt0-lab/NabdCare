@@ -1,0 +1,500 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useAuth } from "../context/AuthContext";
+import * as api from "../lib/api";
+import type { Appointment, AuditEntry, MedicalRecord, Patient, Prescription } from "../lib/types";
+import { APPT_STATUS_META, type ApptStatus } from "../lib/types";
+import { addDaysISO, cx, fmtClock, fmtDate, greeting, todayISO, timeAgo, ageOf } from "../lib/utils";
+import { Avatar, Btn, Empty, PName, Reveal, StatusBadge, Tag, useCountUp } from "../components/ui";
+import {
+  IcCalendar, IcChat, IcCheck, IcClock, IcFile, IcHeartPulse, IcPill, IcPulse,
+  IcTrend, IcUserPlus, IcUsers, IcX, IcStetho, IcAlert, IcDb, IcShieldCheck, IcTemp, IcGauge,
+} from "../components/icons";
+import type { StaffInfo } from "../lib/api";
+import type { Route } from "../components/Layout";
+
+/* ================= stat card ================= */
+
+function Stat({ icon, label, value, sub, tone = "pine", delay = 0 }: {
+  icon: ReactNode; label: string; value: number; sub: string; tone?: "pine" | "clay" | "honey" | "sea"; delay?: number;
+}) {
+  const v = useCountUp(value);
+  return (
+    <Reveal delay={delay}>
+      <div className="card group relative overflow-hidden p-5 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+        <span className={cx(
+          "absolute -end-5 -top-5 h-24 w-24 rounded-full opacity-[0.08] transition-transform duration-500 group-hover:scale-125",
+          tone === "pine" ? "bg-pine-600" : tone === "clay" ? "bg-clay-500" : tone === "honey" ? "bg-honey-500" : "bg-sea-500"
+        )} />
+        <div className="flex items-start justify-between">
+          <span className={cx(
+            "flex h-11 w-11 items-center justify-center rounded-xl",
+            tone === "pine" ? "bg-pine-100 text-pine-600" : tone === "clay" ? "bg-clay-50 text-clay-600" : tone === "honey" ? "bg-honey-50 text-honey-700" : "bg-sea-50 text-sea-700"
+          )}>{icon}</span>
+          <span className="font-display num text-4xl font-bold text-ink">{v}</span>
+        </div>
+        <p className="mt-3 text-sm font-bold text-ink/80">{label}</p>
+        <p className="mt-0.5 text-[11px] text-ink/45">{sub}</p>
+      </div>
+    </Reveal>
+  );
+}
+
+/* ================= charts ================= */
+
+function WeekBars({ data }: { data: { label: string; value: number }[] }) {
+  const max = Math.max(1, ...data.map((d) => d.value));
+  return (
+    <div className="flex h-40 items-end gap-2.5">
+      {data.map((d, i) => (
+        <div key={d.label + i} className="group flex flex-1 flex-col items-center gap-1.5">
+          <span className="num text-[10px] font-bold text-ink/0 transition group-hover:text-pine-700">{d.value}</span>
+          <div
+            className="anim-grow-bar w-full max-w-[38px] rounded-t-md bg-gradient-to-t from-pine-600 to-pine-400 transition-all duration-300 group-hover:from-pine-700 group-hover:to-pine-500"
+            style={{ height: `${(d.value / max) * 100}%`, minHeight: d.value > 0 ? 8 : 3, animationDelay: `${i * 70}ms`, opacity: d.value === 0 ? 0.25 : 1 }}
+          />
+          <span className="text-[10px] font-medium text-ink/45">{d.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Donut({ segments }: { segments: { value: number; color: string; label: string }[] }) {
+  const total = Math.max(1, segments.reduce((s, x) => s + x.value, 0));
+  const R = 40, C = 2 * Math.PI * R;
+  let acc = 0;
+  return (
+    <div className="flex items-center gap-6">
+      <svg viewBox="0 0 100 100" className="h-36 w-36 -rotate-90">
+        <circle cx="50" cy="50" r={R} fill="none" stroke="#e7efe9" strokeWidth="13" />
+        {segments.map((s) => {
+          const frac = s.value / total;
+          const el = (
+            <circle key={s.label} cx="50" cy="50" r={R} fill="none" stroke={s.color} strokeWidth="13"
+              strokeDasharray={`${frac * C} ${C}`} strokeDashoffset={-acc * C} strokeLinecap="butt"
+              className="transition-all duration-700" />
+          );
+          acc += frac;
+          return el;
+        })}
+        <circle cx="50" cy="50" r="26" fill="white" />
+      </svg>
+      <div className="space-y-2">
+        {segments.map((s) => (
+          <div key={s.label} className="flex items-center gap-2 text-xs">
+            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />
+            <span className="text-ink/60">{s.label}</span>
+            <span className="num ms-auto font-bold text-ink">{s.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ================= shared loader ================= */
+
+function useClinicData() {
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [appts, setAppts] = useState<Appointment[]>([]);
+  const [rxs, setRxs] = useState<Prescription[]>([]);
+  const [recs, setRecs] = useState<MedicalRecord[]>([]);
+  const [audits, setAudits] = useState<AuditEntry[]>([]);
+  const [staff, setStaff] = useState<StaffInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const reload = () => {
+    Promise.all([
+      api.listPatients(), api.listAppointments(), api.listPrescriptions(), api.listRecords(),
+      api.listAudit().catch(() => [] as AuditEntry[]), api.listStaff(),
+    ]).then(([p, a, r, m, au, st]) => {
+      setPatients(p); setAppts(a); setRxs(r); setRecs(m); setAudits(au); setStaff(st);
+      setLoading(false);
+    }).catch(() => setLoading(false));
+  };
+
+  useEffect(reload, []);
+  return { patients, appts, rxs, recs, audits, staff, loading, reload };
+}
+
+const pName = (patients: Patient[], id: string) => patients.find((p) => p.id === id)?.name ?? "—";
+const docName = (users: Map<string, string>, id: string) => users.get(id) ?? "—";
+
+/* ================= doctor ================= */
+
+function DoctorView({ nav, patients, appts, rxs, reload }: {
+  nav: (r: Route) => void; patients: Patient[]; appts: Appointment[]; rxs: Prescription[]; reload: () => void;
+}) {
+  const { user } = useAuth();
+  const t = todayISO();
+  const mine = appts.filter((a) => a.doctorId === user!.id);
+  const todayList = mine.filter((a) => a.date === t && a.status !== "cancelled").sort((a, b) => a.time.localeCompare(b.time));
+  const unreadTarget = mine.filter((a) => a.status === "pending").length;
+
+  const week = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = addDaysISO(i - 6);
+      const value = mine.filter((a) => a.date === d && a.status === "completed").length;
+      return { label: new Intl.DateTimeFormat("ar-u-nu-latn", { weekday: "short" }).format(new Date(d + "T12:00:00")), value };
+    });
+  }, [mine]);
+
+  const segs = (["completed", "confirmed", "in-progress", "pending", "cancelled"] as ApptStatus[]).map((s) => ({
+    label: APPT_STATUS_META[s].label,
+    value: mine.filter((a) => a.status === s).length,
+    color: s === "completed" ? "#9db8ab" : s === "confirmed" ? "#177a5b" : s === "in-progress" ? "#2f7fa3" : s === "pending" ? "#dfa32f" : "#e05b45",
+  }));
+
+  return (
+    <div className="space-y-6">
+      <Reveal>
+        <div className="pattern-cross relative overflow-hidden rounded-xl bg-pine-950 p-6 text-white lg:p-8">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-sm text-pine-300">{greeting()}،</p>
+              <h2 className="font-display mt-1 text-3xl font-bold">{user!.name} <span className="text-lg font-medium text-pine-300">· {user!.specialty}</span></h2>
+              <p className="mt-2 flex items-center gap-2 text-xs text-pine-200/85">
+                <span className="h-2 w-2 rounded-full bg-pine-400 pulse-dot" />
+                لديك {todayList.length} موعدًا اليوم — {unreadTarget > 0 ? `${unreadTarget} بانتظار التأكيد` : "الجدول مؤكد بالكامل"}
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <Btn variant="soft" onClick={() => nav({ page: "patients" })}><IcUserPlus size={16} /> مريض جديد</Btn>
+              <Btn variant="dark" className="border border-pine-700" onClick={() => nav({ page: "appointments" })}><IcCalendar size={16} /> الجدول الكامل</Btn>
+            </div>
+          </div>
+          <IcHeartPulse size={190} className="absolute -bottom-8 -start-6 z-0 text-pine-800/50" />
+        </div>
+      </Reveal>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat icon={<IcCalendar size={20} />} label="مواعيد اليوم" value={todayList.length} sub="في عيادتك" delay={60} />
+        <Stat icon={<IcClock size={20} />} label="بانتظار التأكيد" value={unreadTarget} sub="طلبات حجز جديدة" tone="honey" delay={120} />
+        <Stat icon={<IcUsers size={20} />} label="المرضى المسجلون" value={patients.length} sub="إجمالي السجلات النشطة" tone="sea" delay={180} />
+        <Stat icon={<IcPill size={20} />} label="وصفات سارية" value={rxs.filter((r) => r.status === "active").length} sub="صادرة من جميع الأطباء" tone="clay" delay={240} />
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
+        {/* today schedule */}
+        <Reveal delay={140}>
+          <div className="card h-full overflow-hidden">
+            <div className="flex items-center justify-between border-b border-line px-5 py-4">
+              <div>
+                <h3 className="font-display text-base font-bold">جدول اليوم</h3>
+                <p className="text-[11px] text-ink/45">مرتّب حسب الوقت — الإجراءات تؤثر فورًا</p>
+              </div>
+              <Tag>{fmtDate(t)}</Tag>
+            </div>
+            <div className="divide-y divide-line/70">
+              {todayList.length === 0 && <Empty icon={<IcCalendar size={26} />} title="لا مواعيد اليوم" hint="استمتع بيوم هادئ أو راجع ملفات مرضاك" />}
+              {todayList.map((a, i) => (
+                <div key={a.id} className="group flex items-center gap-4 px-5 py-3.5 transition hover:bg-pine-50/50" style={{ animationDelay: `${i * 60}ms` }}>
+                  <div className="w-14 text-center">
+                    <p className="num font-display text-base font-bold text-pine-700">{a.time}</p>
+                    <p className="text-[10px] text-ink/40">{a.type}</p>
+                  </div>
+                  <span className="h-9 w-px bg-line" />
+                  <button onClick={() => nav({ page: "patient", param: a.patientId })} className="min-w-0 flex-1 text-start">
+                    <PName name={pName(patients, a.patientId)} className="block truncate text-sm font-semibold text-ink group-hover:text-pine-700" />
+                    <p className="text-[11px] text-ink/45">{a.notes ?? "بدون ملاحظات"}</p>
+                  </button>
+                  <StatusBadge status={a.status} />
+                  <div className="flex gap-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                    {a.status === "pending" && (
+                      <button title="تأكيد" onClick={async () => { await api.setApptStatus(a.id, "confirmed"); reload(); }} className="rounded-lg bg-pine-100 p-2 text-pine-700 transition hover:bg-pine-600 hover:text-white"><IcCheck size={15} /></button>
+                    )}
+                    {(a.status === "confirmed" || a.status === "pending") && (
+                      <button title="بدء الكشف" onClick={async () => { await api.setApptStatus(a.id, "in-progress"); reload(); }} className="rounded-lg bg-sea-50 p-2 text-sea-700 transition hover:bg-sea-500 hover:text-white"><IcStetho size={15} /></button>
+                    )}
+                    {a.status !== "completed" && (
+                      <button title="إلغاء" onClick={async () => { await api.setApptStatus(a.id, "cancelled"); reload(); }} className="rounded-lg bg-clay-50 p-2 text-clay-600 transition hover:bg-clay-500 hover:text-white"><IcX size={15} /></button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Reveal>
+
+        <div className="space-y-5">
+          <Reveal delay={200}>
+            <div className="card p-5">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="font-display text-base font-bold">زيارات آخر ٧ أيام</h3>
+                <span className="flex items-center gap-1 text-[11px] font-semibold text-pine-600"><IcTrend size={14} /> عيادتك</span>
+              </div>
+              <WeekBars data={week} />
+            </div>
+          </Reveal>
+          <Reveal delay={260}>
+            <div className="card p-5">
+              <h3 className="font-display mb-4 text-base font-bold">توزيع حالة المواعيد</h3>
+              <Donut segments={segs} />
+            </div>
+          </Reveal>
+        </div>
+      </div>
+
+      <Reveal delay={300}>
+        <div className="card overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h3 className="font-display text-base font-bold">أحدث المرضى</h3>
+            <Btn variant="ghost" className="text-xs" onClick={() => nav({ page: "patients" })}>عرض الكل ←</Btn>
+          </div>
+          <div className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
+            {patients.slice(0, 6).map((p) => (
+              <button key={p.id} onClick={() => nav({ page: "patient", param: p.id })}
+                className="flex items-center gap-3 border-b border-line/60 px-5 py-3.5 text-start transition hover:bg-pine-50/50">
+                <Avatar name={p.name} color="#14654c" size={36} />
+                <span className="min-w-0 flex-1">
+                  <PName name={p.name} className="block truncate text-sm font-semibold" />
+                  <span className="block text-[11px] text-ink/45">{ageOf(p.birthDate)} سنة · {p.city}</span>
+                </span>
+                {p.chronic.length > 0 && <Tag tone="clay">{p.chronic[0]}</Tag>}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Reveal>
+    </div>
+  );
+}
+
+/* ================= admin ================= */
+
+function AdminView({ nav, patients, appts, rxs, audits, staff, reload }: {
+  nav: (r: Route) => void; patients: Patient[]; appts: Appointment[]; rxs: Prescription[]; audits: AuditEntry[]; staff: StaffInfo[]; reload: () => void;
+}) {
+  const t = todayISO();
+  const todayAll = appts.filter((a) => a.date === t && a.status !== "cancelled");
+  const pending = appts.filter((a) => a.status === "pending").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const doctors = staff.filter((s) => s.role === "doctor" && s.active).length;
+
+  const segs = (["completed", "confirmed", "in-progress", "pending", "cancelled"] as ApptStatus[]).map((s) => ({
+    label: APPT_STATUS_META[s].label,
+    value: appts.filter((a) => a.status === s).length,
+    color: s === "completed" ? "#9db8ab" : s === "confirmed" ? "#177a5b" : s === "in-progress" ? "#2f7fa3" : s === "pending" ? "#dfa32f" : "#e05b45",
+  }));
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat icon={<IcUsers size={20} />} label="إجمالي المرضى" value={patients.length} sub="سجلات نشطة في القاعدة" delay={40} />
+        <Stat icon={<IcCalendar size={20} />} label="مواعيد اليوم" value={todayAll.length} sub="في جميع العيادات" tone="sea" delay={100} />
+        <Stat icon={<IcAlert size={20} />} label="طلبات معلقة" value={pending.length} sub="تحتاج تأكيد الاستقبال" tone="honey" delay={160} />
+        <Stat icon={<IcStetho size={20} />} label="أطباء نشطون" value={doctors} sub={rxs.filter((r) => r.status === "active").length + " وصفة سارية"} tone="clay" delay={220} />
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+        <Reveal delay={120}>
+          <div className="card h-full overflow-hidden">
+            <div className="flex items-center justify-between border-b border-line px-5 py-4">
+              <div>
+                <h3 className="font-display text-base font-bold">طلبات بانتظار التأكيد</h3>
+                <p className="text-[11px] text-ink/45">حجوزات المرضى تصل هنا أولًا</p>
+              </div>
+              <Tag tone="honey">{pending.length} طلب</Tag>
+            </div>
+            {pending.length === 0 ? (
+              <Empty icon={<IcCheck size={26} />} title="لا طلبات معلقة" hint="كل الحجوزات مؤكدة — عمل رائع" />
+            ) : (
+              <div className="divide-y divide-line/70">
+                {pending.slice(0, 5).map((a) => (
+                  <div key={a.id} className="flex items-center gap-4 px-5 py-3.5">
+                    <div className="w-20">
+                      <p className="num text-sm font-bold text-ink">{a.date.slice(5).replace("-", "/")}</p>
+                      <p className="num text-[11px] text-ink/45">{a.time}</p>
+                    </div>
+                    <span className="h-9 w-px bg-line" />
+                    <div className="min-w-0 flex-1">
+                      <PName name={pName(patients, a.patientId)} className="block truncate text-sm font-semibold" />
+                      <p className="text-[11px] text-ink/45">{a.type}</p>
+                    </div>
+                    <button onClick={async () => { await api.setApptStatus(a.id, "confirmed"); reload(); }}
+                      className="rounded-lg bg-pine-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-pine-700">تأكيد</button>
+                    <button onClick={async () => { await api.setApptStatus(a.id, "cancelled"); reload(); }}
+                      className="rounded-lg bg-clay-50 px-3 py-1.5 text-xs font-bold text-clay-600 transition hover:bg-clay-500 hover:text-white">رفض</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Reveal>
+
+        <Reveal delay={180}>
+          <div className="card p-5">
+            <h3 className="font-display mb-4 text-base font-bold">حالة المواعيد — كامل العيادة</h3>
+            <Donut segments={segs} />
+          </div>
+        </Reveal>
+      </div>
+
+      <Reveal delay={240}>
+        <div className="card overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h3 className="font-display text-base font-bold">آخر أحداث التدقيق</h3>
+            <Btn variant="ghost" className="text-xs" onClick={() => nav({ page: "audit" })}>السجل الكامل ←</Btn>
+          </div>
+          <div className="divide-y divide-line/70">
+            {audits.slice(0, 6).map((e) => (
+              <div key={e.id} className="flex items-center gap-3.5 px-5 py-3">
+                <span className={cx("h-2 w-2 shrink-0 rounded-full", e.severity === "critical" ? "bg-clay-500" : e.severity === "warning" ? "bg-honey-500" : "bg-pine-500")} />
+                <p className="min-w-0 flex-1 truncate text-xs text-ink/70"><b className="text-ink">{e.action}:</b> {e.details}</p>
+                <span className="shrink-0 text-[10px] text-ink/35 num">{timeAgo(e.at)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Reveal>
+    </div>
+  );
+}
+
+/* ================= patient ================= */
+
+function PatientView({ nav, patients, appts, rxs, recs }: {
+  nav: (r: Route) => void; patients: Patient[]; appts: Appointment[]; rxs: Prescription[]; recs: MedicalRecord[];
+}) {
+  const { user } = useAuth();
+  const me = patients.find((p) => p.userId === user!.id);
+  const t = todayISO();
+  const mine = appts.filter((a) => a.patientId === me?.id);
+  const next = mine.filter((a) => a.date >= t && a.status !== "cancelled" && a.status !== "completed").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  const myRx = rxs.filter((r) => r.patientId === me?.id && r.status === "active");
+  const myRecs = recs.filter((r) => r.patientId === me?.id);
+  const lastVitals = myRecs[0]?.vitals;
+  const daysTo = next ? Math.max(0, Math.round((new Date(next.date + "T12:00:00").getTime() - new Date(t + "T12:00:00").getTime()) / 86400000)) : null;
+
+  return (
+    <div className="space-y-6">
+      <Reveal>
+        <div className="pattern-cross relative overflow-hidden rounded-xl bg-pine-950 p-6 text-white lg:p-8">
+          <div className="relative z-10">
+            <p className="text-sm text-pine-300">{greeting()}،</p>
+            <h2 className="font-display mt-1 text-3xl font-bold">{user!.name}</h2>
+            <p className="mt-2 text-xs text-pine-200/85">ملفك الصحي محدّث — آخر زيارة {myRecs[0] ? fmtDate(myRecs[0].date) : "لم تسجّل بعد"}</p>
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              <Btn variant="soft" onClick={() => nav({ page: "appointments", param: "new" })}><IcCalendar size={16} /> احجز موعدًا</Btn>
+              <Btn variant="dark" className="border border-pine-700" onClick={() => nav({ page: "messages" })}><IcChat size={16} /> راسل طبيبك</Btn>
+            </div>
+          </div>
+          <IcHeartPulse size={180} className="absolute -bottom-8 -start-6 text-pine-800/50" />
+        </div>
+      </Reveal>
+
+      <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+        <Reveal delay={100}>
+          <div className="card h-full overflow-hidden">
+            <div className="border-b border-line px-5 py-4">
+              <h3 className="font-display text-base font-bold">موعدك القادم</h3>
+            </div>
+            {next ? (
+              <div className="flex flex-col items-center gap-2 p-8 text-center">
+                <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-pine-100 text-pine-600 anim-float"><IcCalendar size={30} /></span>
+                <p className="font-display mt-2 text-5xl font-extrabold text-pine-700 num">{daysTo === 0 ? "اليوم" : daysTo === 1 ? "غدًا" : `بعد ${daysTo} أيام`}</p>
+                <p className="text-sm font-semibold text-ink/75">{fmtDate(next.date)} — الساعة <b className="num">{next.time}</b></p>
+                <p className="text-xs text-ink/45">{next.type} · {next.notes ?? "احضر قبل الموعد بعشر دقائق"}</p>
+                <div className="mt-3"><StatusBadge status={next.status} /></div>
+              </div>
+            ) : (
+              <Empty icon={<IcCalendar size={26} />} title="لا مواعيد قادمة" hint="احجز موعدك القادم الآن ليصلك تذكير"
+                action={<Btn onClick={() => nav({ page: "appointments", param: "new" })}><IcCalendar size={16} /> حجز موعد</Btn>} />
+            )}
+          </div>
+        </Reveal>
+
+        <div className="space-y-5">
+          <Reveal delay={160}>
+            <div className="card p-5">
+              <h3 className="font-display mb-4 text-base font-bold">آخر العلامات الحيوية</h3>
+              {lastVitals ? (
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { l: "الضغط", v: lastVitals.bp, u: "ملم زئبق", icon: <IcPulse size={17} /> },
+                    { l: "النبض", v: String(lastVitals.hr), u: "نبضة/د", icon: <IcHeartPulse size={17} /> },
+                    { l: "الحرارة", v: String(lastVitals.temp), u: "°م", icon: <IcTemp size={17} /> },
+                    { l: "الوزن", v: String(lastVitals.weight), u: "كغ", icon: <IcGauge size={17} /> },
+                  ].map((x) => (
+                    <div key={x.l} className="rounded-xl border border-line bg-mist/50 p-3 transition hover:border-pine-200">
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold text-ink/50">{x.icon}{x.l}</span>
+                      <p className="num mt-1 font-display text-xl font-bold text-pine-700">{x.v} <span className="text-[10px] font-normal text-ink/40">{x.u}</span></p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="py-6 text-center text-xs text-ink/40">لا قياسات مسجلة بعد</p>
+              )}
+            </div>
+          </Reveal>
+          <Reveal delay={220}>
+            <div className="card p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="font-display text-base font-bold">وصفاتك السارية</h3>
+                <Btn variant="ghost" className="text-xs" onClick={() => nav({ page: "prescriptions" })}>الكل ←</Btn>
+              </div>
+              {myRx.length === 0 ? (
+                <p className="py-4 text-center text-xs text-ink/40">لا وصفات سارية</p>
+              ) : myRx.map((r) => (
+                <div key={r.id} className="mb-2 flex items-center gap-3 rounded-lg border border-line px-3.5 py-2.5 transition hover:border-pine-200 hover:bg-pine-50/40">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-honey-50 text-honey-700"><IcPill size={17} /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-ink">{r.diagnosis}</p>
+                    <p className="text-[10px] text-ink/45">{r.items.length} مستحضر · {fmtDate(r.createdAt)}</p>
+                  </div>
+                  <Tag tone="pine">سارية</Tag>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+        </div>
+      </div>
+
+      <Reveal delay={280}>
+        <div className="card overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h3 className="font-display text-base font-bold">سجل زياراتك</h3>
+            <Btn variant="ghost" className="text-xs" onClick={() => nav({ page: "profile" })}>ملفي الكامل ←</Btn>
+          </div>
+          <div className="divide-y divide-line/70">
+            {myRecs.slice(0, 4).map((r) => (
+              <div key={r.id} className="flex items-center gap-4 px-5 py-3.5">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-pine-50 text-pine-600"><IcFile size={18} /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">{r.diagnosis}</p>
+                  <p className="text-[11px] text-ink/45">{r.type} · {fmtDate(r.date)}</p>
+                </div>
+                <Tag tone="mist">{r.vitals.bp}</Tag>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Reveal>
+    </div>
+  );
+}
+
+/* ================= root ================= */
+
+export default function Dashboard({ nav }: { nav: (r: Route) => void }) {
+  const { user } = useAuth();
+  const d = useClinicData();
+
+  if (d.loading) {
+    return (
+      <div className="space-y-6">
+        <div className="h-40 animate-pulse rounded-xl bg-ink/[0.06]" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-xl bg-ink/[0.06]" />)}
+        </div>
+        <div className="h-72 animate-pulse rounded-xl bg-ink/[0.06]" />
+      </div>
+    );
+  }
+
+  if (user!.role === "doctor") return <DoctorView nav={nav} {...d} />;
+  if (user!.role === "admin") return <AdminView nav={nav} {...d} />;
+  return <PatientView nav={nav} {...d} />;
+}
+
+export { docName };
+export { IcShieldCheck as DashShield, IcDb as DashDb };

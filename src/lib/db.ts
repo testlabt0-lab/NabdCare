@@ -1,0 +1,222 @@
+import type { DB, User, Patient, Appointment, Conversation, Message, Prescription, MedicalRecord, AuditEntry, AppNotification } from "./types";
+import { addDaysISO, todayISO, uid, hash } from "./utils";
+
+const DB_KEY = "nabd_db_v1";
+const SESSION_KEY = "nabd_session_v1";
+
+let cache: DB | null = null;
+
+/* ================= session storage ================= */
+
+export function loadSession(): { token: string; userId: string; expiresAt: number } | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+export function saveSession(s: { token: string; userId: string; expiresAt: number } | null) {
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SESSION_KEY);
+}
+
+/* ================= database engine ================= */
+
+export function getDB(): DB {
+  if (cache) return cache;
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    if (raw) {
+      cache = JSON.parse(raw) as DB;
+      return cache;
+    }
+  } catch {
+    /* corrupted -> reseed */
+  }
+  cache = seed();
+  persist();
+  return cache;
+}
+
+export function persist() {
+  if (cache) localStorage.setItem(DB_KEY, JSON.stringify(cache));
+}
+
+export function resetDB(): DB {
+  cache = seed();
+  persist();
+  return cache;
+}
+
+/* ================= seed ================= */
+
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+const daysAgoISO = (d: number) => addDaysISO(-d);
+
+function seed(): DB {
+  const t = todayISO();
+
+  const users: User[] = [
+    { id: "u_admin", username: "reception", passwordHash: hash("123456"), name: "ليلى الحسن", role: "admin", color: "#2f7fa3", active: true, twoFA: true, lastLogin: hoursAgo(3), createdAt: daysAgoISO(220) },
+    { id: "u_doc1", username: "doctor", passwordHash: hash("123456"), name: "د. أحمد المصري", role: "doctor", specialty: "أمراض القلب", color: "#14654c", active: true, twoFA: true, lastLogin: hoursAgo(1), createdAt: daysAgoISO(300) },
+    { id: "u_doc2", username: "sarah", passwordHash: hash("123456"), name: "د. سارة الخطيب", role: "doctor", specialty: "طب الأطفال", color: "#a83c5b", active: true, twoFA: false, lastLogin: hoursAgo(26), createdAt: daysAgoISO(280) },
+    { id: "u_doc3", username: "khaled", passwordHash: hash("123456"), name: "د. خالد العتيبي", role: "doctor", specialty: "الباطنة العامة", color: "#b3652e", active: true, twoFA: true, lastLogin: daysAgoISO(2), createdAt: daysAgoISO(250) },
+    { id: "u_pat1", username: "patient", passwordHash: hash("123456"), name: "مريم عبدالله السالم", role: "patient", color: "#7a4fa3", active: true, twoFA: false, patientId: "p1", lastLogin: hoursAgo(5), createdAt: daysAgoISO(120) },
+    { id: "u_doc4", username: "noura", passwordHash: hash("123456"), name: "د. نورة السباعي", role: "doctor", specialty: "طب الأسرة", color: "#3d7a8c", active: false, twoFA: false, lastLogin: daysAgoISO(30), createdAt: daysAgoISO(400) },
+  ];
+
+  const P = (
+    id: string, name: string, gender: "male" | "female", birth: string, blood: string,
+    chronic: string[], allergies: string[], city: string, phone: string, userId?: string, notes?: string
+  ): Patient => ({
+    id, userId, name, nationalId: "10" + id.slice(1).padStart(8, "7"), gender, birthDate: birth,
+    phone, city, bloodType: blood, insurance: ["تأمين صحي — فئة أ", "تأمين صحي — فئة ب", "وزارة الصحة", "خاص (بدون تأمين)"][parseInt(id.slice(1), 10) % 4],
+    chronic, allergies, notes, createdAt: daysAgoISO(10 + parseInt(id.slice(1), 10) * 9),
+  });
+
+  const patients: Patient[] = [
+    P("p1", "مريم عبدالله السالم", "female", "1991-04-12", "A+", ["ارتفاع ضغط الدم"], ["البنسلين"], "الرياض", "0551234567", "u_pat1", "تفضل التواصل عبر الرسائل قبل الزيارة."),
+    P("p2", "محمد سعد الغامدي", "male", "1979-08-03", "O-", ["سكري النوع الثاني", "ارتفاع ضغط الدم"], [], "جدة", "0559871122"),
+    P("p3", "فاطمة علي الزهراني", "female", "1996-01-25", "B+", ["ربو شعبي"], ["الأسبرين"], "الدمام", "0544417788"),
+    P("p4", "عبدالله ناصر القحطاني", "male", "1966-11-30", "A-", ["قصور الشريان التاجي"], [], "الرياض", "0503339001", undefined, "يستخدم مسيل دم — يُمنع إيقافه دون استشارة."),
+    P("p5", "نورة فهد العتيبي", "female", "2017-06-14", "O+", ["ربو خفيف"], ["اللاتكس"], "مكة المكرمة", "0567702245", undefined, "مرافقة: الأم (جواهر)."),
+    P("p6", "سلمان راشد الدوسري", "male", "1961-02-17", "AB+", ["ضغط", "سكري النوع الثاني", "اعتلال شبكية"], ["السلفا"], "الرياض", "0554118899"),
+    P("p7", "هيا ماجد الشمري", "female", "2000-09-08", "B-", [], [], "تبوك", "0538820014"),
+    P("p8", "يوسف إبراهيم حمدان", "male", "1984-05-21", "O+", ["ارتفاع الكوليسترول"], [], "الخبر", "0509934471"),
+    P("p9", "ريم سلطان المطيري", "female", "1994-12-02", "A+", [], ["مضادات الالتهاب غير الستيرويدية"], "بريدة", "0561220387", undefined, "متابعة حمل — الأسبوع 24."),
+    P("p10", "تركي عبدالعزيز السبيعي", "male", "1972-03-11", "B+", [], [], "حائل", "0507745120"),
+    P("p11", "جواهر عايض العنزي", "female", "1977-07-19", "O-", ["قصور الغدة الدرقية"], [], "المدينة المنورة", "0549963310"),
+    P("p12", "بدر محمد الحربي", "male", "2006-10-05", "A+", [], ["الغبار — حساسية موسمية"], "أبها", "0533387602"),
+  ];
+
+  const A = (id: string, patientId: string, doctorId: string, date: string, time: string, type: string, status: Appointment["status"], notes?: string): Appointment =>
+    ({ id, patientId, doctorId, date, time, type, status, notes, createdAt: daysAgoISO(3) });
+
+  const appointments: Appointment[] = [
+    // today — living schedule
+    A("a1", "p4", "u_doc1", t, "09:00", "متابعة دورية", "completed", "ضغط مستقر بعد تعديل الجرعة."),
+    A("a2", "p1", "u_doc1", t, "10:30", "متابعة دورية", "in-progress"),
+    A("a3", "p6", "u_doc3", t, "11:15", "فحص شامل", "confirmed"),
+    A("a4", "p5", "u_doc2", t, "12:00", "تطعيمات", "confirmed"),
+    A("a5", "p8", "u_doc1", t, "13:30", "مراجعة نتائج", "pending", "نتائج الدهنيات وصلت."),
+    A("a6", "p9", "u_doc2", t, "16:00", "متابعة دورية", "confirmed"),
+    // upcoming
+    A("a7", "p2", "u_doc3", addDaysISO(1), "09:30", "متابعة دورية", "confirmed"),
+    A("a8", "p3", "u_doc3", addDaysISO(1), "11:00", "استشارة", "pending"),
+    A("a9", "p11", "u_doc3", addDaysISO(2), "10:00", "مراجعة نتائج", "confirmed"),
+    A("a10", "p12", "u_doc2", addDaysISO(2), "13:00", "كشف أول مرة", "pending"),
+    A("a11", "p7", "u_doc2", addDaysISO(3), "09:00", "فحص شامل", "confirmed"),
+    A("a12", "p10", "u_doc1", addDaysISO(4), "12:30", "كشف أول مرة", "confirmed"),
+    A("a13", "p1", "u_doc1", addDaysISO(6), "10:30", "متابعة دورية", "confirmed", "قياس ضغط + تخطيط قلب."),
+    // history for the chart (last week)
+    A("a14", "p2", "u_doc3", daysAgoISO(1), "10:00", "متابعة دورية", "completed"),
+    A("a15", "p6", "u_doc1", daysAgoISO(1), "12:30", "متابعة دورية", "completed"),
+    A("a16", "p5", "u_doc2", daysAgoISO(1), "14:00", "متابعة دورية", "completed"),
+    A("a17", "p8", "u_doc1", daysAgoISO(2), "09:30", "فحص شامل", "completed"),
+    A("a18", "p11", "u_doc3", daysAgoISO(2), "11:30", "مراجعة نتائج", "completed"),
+    A("a19", "p3", "u_doc3", daysAgoISO(3), "10:30", "استشارة", "completed"),
+    A("a20", "p4", "u_doc1", daysAgoISO(3), "13:00", "فحص قلب", "completed"),
+    A("a21", "p9", "u_doc2", daysAgoISO(3), "15:00", "متابعة دورية", "completed"),
+    A("a22", "p12", "u_doc2", daysAgoISO(4), "09:00", "كشف أول مرة", "completed"),
+    A("a23", "p10", "u_doc1", daysAgoISO(4), "11:00", "استشارة", "cancelled", "اعتذر المريض هاتفيًا."),
+    A("a24", "p7", "u_doc2", daysAgoISO(5), "10:00", "فحص شامل", "completed"),
+    A("a25", "p2", "u_doc3", daysAgoISO(5), "12:00", "متابعة دورية", "completed"),
+    A("a26", "p6", "u_doc3", daysAgoISO(6), "09:30", "فحص شامل", "completed"),
+    A("a27", "p1", "u_doc1", daysAgoISO(6), "13:30", "متابعة دورية", "completed"),
+  ];
+
+  const conversations: Conversation[] = [
+    { id: "c1", participants: ["u_pat1", "u_doc1"], createdAt: daysAgoISO(9) },
+    { id: "c2", participants: ["u_pat1", "u_doc2"], createdAt: daysAgoISO(20) },
+    { id: "c3", participants: ["u_doc1", "u_admin"], createdAt: daysAgoISO(15) },
+  ];
+
+  const M = (id: string, conversationId: string, senderId: string, text: string, h: number, read = true): Message =>
+    ({ id, conversationId, senderId, text, sentAt: hoursAgo(h), read });
+
+  const messages: Message[] = [
+    M("m1", "c2", "u_pat1", "السلام عليكم دكتورة، نورة عندها كحة من يومين، هل أعطيها شراب السعال السابق؟", 30),
+    M("m2", "c2", "u_doc2", "وعليكم السلام، إذا ما فيه حرارة أو ضيق تنفس كملي على الشراب السابق، وأشوفها الأحد للتطعيم كما هو مجدول.", 28),
+    M("m3", "c1", "u_pat1", "دكتور أحمد، قياس اليوم 135/88 قبل الدواء.", 26),
+    M("m4", "c1", "u_doc1", "جيد جدًا مقارنة بالأسبوع الماضي. كمّلي على الجرعة الحالية وسجلي القياسات صباحًا ومساءً.", 25),
+    M("m5", "c1", "u_pat1", "تم، وهل أوقف الملح تمامًا؟", 24),
+    M("m6", "c1", "u_doc1", "ليس تمامًا — قللي المضاف للطعام، وتجنبي المخللات والمعلبات. نراجع الخطة في موعد الأحد القادم إن شاء الله.", 23),
+    M("m7", "c3", "u_admin", "دكتور أحمد، تم تجهيز ملف القحطاني لموعد التاسعة مع آخر تخطيط.", 6),
+    M("m8", "c1", "u_pat1", "شكرًا لك دكتور 🌿", 2, false),
+  ];
+
+  const prescriptions: Prescription[] = [
+    {
+      id: "rx1", patientId: "p1", doctorId: "u_doc1", diagnosis: "ارتفاع ضغط الدم — متابعة", status: "active", createdAt: daysAgoISO(13),
+      items: [
+        { name: "أملوديبين", dose: "5 ملغ", frequency: "مرة واحدة صباحًا", duration: "30 يومًا" },
+        { name: "أسبرين أطفال", dose: "81 ملغ", frequency: "مرة واحدة بعد الغداء", duration: "30 يومًا" },
+      ],
+      notes: "مراقبة الضغط يوميًا وتسجيل القراءات.",
+    },
+    {
+      id: "rx2", patientId: "p2", doctorId: "u_doc3", diagnosis: "سكري النوع الثاني", status: "active", createdAt: daysAgoISO(8),
+      items: [
+        { name: "ميتفورمين", dose: "1000 ملغ", frequency: "مرتين يوميًا مع الوجبات", duration: "90 يومًا" },
+        { name: "غليكلازيد", dose: "30 ملغ", frequency: "مرة واحدة قبل الإفطار", duration: "90 يومًا" },
+      ],
+    },
+    {
+      id: "rx3", patientId: "p5", doctorId: "u_doc2", diagnosis: "ربو خفيف — نوبة كحة", status: "active", createdAt: daysAgoISO(2),
+      items: [{ name: "شراب سالبوتامول", dose: "5 مل", frequency: "ثلاث مرات يوميًا", duration: "7 أيام" }],
+      notes: "مراجعة الطوارئ فورًا عند ضيق التنفس أو زرقة الشفاه.",
+    },
+    {
+      id: "rx4", patientId: "p4", doctorId: "u_doc1", diagnosis: "قصور الشريان التاجي", status: "active", createdAt: daysAgoISO(21),
+      items: [
+        { name: "كلوبيدوغريل", dose: "75 ملغ", frequency: "مرة واحدة يوميًا", duration: "مستمر" },
+        { name: "أتورفاستاتين", dose: "40 ملغ", frequency: "مرة واحدة مساءً", duration: "مستمر" },
+      ],
+      notes: "يُمنع إيقاف مسيل الدم دون استشارة.",
+    },
+    {
+      id: "rx5", patientId: "p11", doctorId: "u_doc3", diagnosis: "قصور الغدة الدرقية", status: "completed", createdAt: daysAgoISO(60),
+      items: [{ name: "ليفوثيروكسين", dose: "75 ميكروغرام", frequency: "مرة واحدة على الريق", duration: "90 يومًا" }],
+    },
+  ];
+
+  const R = (
+    id: string, patientId: string, doctorId: string, d: number, type: string, symptoms: string, diagnosis: string,
+    vitals: MedicalRecord["vitals"], notes?: string
+  ): MedicalRecord => ({ id, patientId, doctorId, date: daysAgoISO(d), type, symptoms, diagnosis, vitals, notes });
+
+  const records: MedicalRecord[] = [
+    R("r1", "p1", "u_doc1", 6, "متابعة ضغط", "صداع خفيف صباحي متقطع", "ضغط غير منضبط جزئيًا — تعديل الجرعة", { bp: "142/92", hr: 78, temp: 36.8, weight: 68 }, "زيادة أملوديبين إلى 5 ملغ."),
+    R("r2", "p1", "u_doc1", 34, "متابعة ضغط", "بدون أعراض", "ارتفاع ضغط — استجابة أولية", { bp: "138/88", hr: 75, temp: 36.6, weight: 69 }),
+    R("r3", "p1", "u_doc1", 62, "فحص قلب", "خفقان عند الجهد", "تخطيط سليم — مراقبة", { bp: "136/86", hr: 82, temp: 36.7, weight: 70 }, "تخطيط قلب طبيعي، إيكو مجدول إذا تكررت الأعراض."),
+    R("r4", "p1", "u_doc3", 95, "كشف عام", "إرهاق عام", "فحص دوري سليم", { bp: "130/84", hr: 72, temp: 36.5, weight: 70 }),
+    R("r5", "p1", "u_doc1", 128, "متابعة ضغط", "دوخة خفيفة", "تشخيص ارتفاع ضغط — بدء علاج", { bp: "152/96", hr: 84, temp: 36.6, weight: 71 }, "بدء أملوديبين 2.5 ملغ + تعديل نمط الحياة."),
+    R("r6", "p4", "u_doc1", 1, "فحص قلب", "نهجان عند صعود الدرج", "قصور تاجي مستقر", { bp: "128/80", hr: 66, temp: 36.5, weight: 82 }, "استمرار الخطة الحالية، قسطرة قلبية غير مطلوبة حاليًا."),
+    R("r7", "p2", "u_doc3", 1, "متابعة سكري", "عطش وتبول متكرر خف مؤخرًا", "سكري — تحسن بالالتزام", { bp: "134/86", hr: 74, temp: 36.7, weight: 91 }, "الهيموغلوبين السكري 7.1 — تحسن من 8.0."),
+    R("r8", "p5", "u_doc2", 2, "كشف عام", "كحة ليلية منذ يومين", "نوبة ربو خفيفة", { bp: "95/60", hr: 96, temp: 37.1, weight: 21 }),
+    R("r9", "p6", "u_doc3", 4, "فحص شامل", "تنميل أطراف خفيف", "اعتلال أعصاب سكري مبكر", { bp: "140/90", hr: 70, temp: 36.6, weight: 88 }, "إحالة لطب العيون لفحص الشبكية."),
+  ];
+
+  const audit: AuditEntry[] = [
+    { id: uid("aud"), userId: "u_admin", userName: "ليلى الحسن", action: "تسجيل دخول", details: "دخول ناجح عبر متصفح الويب", severity: "info", at: hoursAgo(3) },
+    { id: uid("aud"), userId: "u_doc1", userName: "د. أحمد المصري", action: "تعديل وصفة", details: "تحديث وصفة المريض محمد الغامدي", severity: "info", at: hoursAgo(8) },
+    { id: uid("aud"), userId: "u_doc1", userName: "د. أحمد المصري", action: "تسجيل دخول", details: "دخول ناجح عبر متصفح الويب", severity: "info", at: hoursAgo(1) },
+    { id: uid("aud"), userId: "unknown", userName: "غير معروف", action: "محاولة دخول فاشلة", details: "اسم مستخدم: admin — كلمة مرور خاطئة (3 محاولات)", severity: "critical", at: hoursAgo(14) },
+    { id: uid("aud"), userId: "u_admin", userName: "ليلى الحسن", action: "تصدير بيانات", details: "نسخة احتياطية كاملة (JSON)", severity: "warning", at: hoursAgo(29) },
+    { id: uid("aud"), userId: "u_doc2", userName: "د. سارة الخطيب", action: "إضافة سجل طبي", details: "سجل كشف للطفلة نورة العتيبي", severity: "info", at: hoursAgo(50) },
+  ];
+
+  const notifications: AppNotification[] = [
+    { id: uid("n"), userId: "u_doc1", kind: "appointment", text: "موعد «مراجعة نتائج» للمريض يوسف حمدان اليوم 13:30 بانتظار تأكيدك", at: hoursAgo(2), read: false },
+    { id: uid("n"), userId: "u_doc1", kind: "message", text: "رسالة جديدة من مريم عبدالله السالم", at: hoursAgo(2), read: false },
+    { id: uid("n"), userId: "u_pat1", kind: "appointment", text: "تم تأكيد موعدك مع د. أحمد المصري بعد 6 أيام — 10:30 صباحًا", at: hoursAgo(20), read: false },
+    { id: uid("n"), userId: "u_pat1", kind: "rx", text: "وصفة جديدة متاحة: ارتفاع ضغط الدم — متابعة", at: hoursAgo(300), read: true },
+    { id: uid("n"), userId: "u_admin", kind: "system", text: "اكتمل النسخ الاحتياطي التلقائي بنجاح", at: hoursAgo(12), read: false },
+  ];
+
+  return {
+    users, patients, appointments, conversations, messages, prescriptions, records, audit, notifications,
+    settings: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true },
+  };
+}

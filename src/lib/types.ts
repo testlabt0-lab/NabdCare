@@ -1,0 +1,168 @@
+export type Role = "doctor" | "patient" | "admin";
+
+export interface User {
+  id: string;
+  username: string;
+  passwordHash: string;
+  name: string;
+  role: Role;
+  specialty?: string;
+  color: string;
+  active: boolean;
+  twoFA: boolean;
+  patientId?: string;
+  lastLogin?: string;
+  createdAt: string;
+}
+
+export interface Patient {
+  id: string;
+  userId?: string;
+  name: string;
+  nationalId: string;
+  gender: "male" | "female";
+  birthDate: string; // ISO
+  phone: string;
+  city: string;
+  bloodType: string;
+  insurance: string;
+  chronic: string[];
+  allergies: string[];
+  notes?: string;
+  createdAt: string;
+}
+
+export type ApptStatus = "pending" | "confirmed" | "in-progress" | "completed" | "cancelled";
+
+export interface Appointment {
+  id: string;
+  patientId: string;
+  doctorId: string;
+  date: string; // ISO yyyy-mm-dd
+  time: string; // HH:mm
+  type: string;
+  status: ApptStatus;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface Conversation {
+  id: string;
+  participants: string[]; // user ids
+  createdAt: string;
+}
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  text: string;
+  sentAt: string;
+  read: boolean;
+}
+
+export interface MedItem {
+  name: string;
+  dose: string;
+  frequency: string;
+  duration: string;
+}
+
+export interface Prescription {
+  id: string;
+  patientId: string;
+  doctorId: string;
+  diagnosis: string;
+  items: MedItem[];
+  notes?: string;
+  status: "active" | "completed";
+  createdAt: string;
+}
+
+export interface Vitals {
+  bp: string;
+  hr: number;
+  temp: number;
+  weight: number;
+}
+
+export interface MedicalRecord {
+  id: string;
+  patientId: string;
+  doctorId: string;
+  date: string; // ISO
+  type: string;
+  symptoms: string;
+  diagnosis: string;
+  vitals: Vitals;
+  notes?: string;
+}
+
+export type AuditSeverity = "info" | "warning" | "critical";
+
+export interface AuditEntry {
+  id: string;
+  userId: string;
+  userName: string;
+  action: string;
+  details: string;
+  severity: AuditSeverity;
+  at: string;
+}
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  kind: "appointment" | "message" | "rx" | "system";
+  text: string;
+  at: string;
+  read: boolean;
+}
+
+export interface Settings {
+  sessionTimeoutMin: number;
+  require2FA: boolean;
+  strongPassword: boolean;
+  autoLock: boolean;
+}
+
+export interface DB {
+  users: User[];
+  patients: Patient[];
+  appointments: Appointment[];
+  conversations: Conversation[];
+  messages: Message[];
+  prescriptions: Prescription[];
+  records: MedicalRecord[];
+  audit: AuditEntry[];
+  notifications: AppNotification[];
+  settings: Settings;
+}
+
+export interface Session {
+  token: string;
+  userId: string;
+  expiresAt: number;
+}
+
+/* ---------- constants ---------- */
+
+export const SPECIALTIES = ["أمراض القلب", "طب الأطفال", "الباطنة العامة", "طب الأسرة", "النساء والولادة"];
+
+export const APPT_TYPES = ["كشف أول مرة", "متابعة دورية", "استشارة", "فحص شامل", "تطعيمات", "مراجعة نتائج"];
+
+export const APPT_STATUS_META: Record<ApptStatus, { label: string; cls: string; dot: string }> = {
+  pending: { label: "بانتظار التأكيد", cls: "bg-honey-50 text-honey-700 border-honey-400/40", dot: "bg-honey-500" },
+  confirmed: { label: "مؤكد", cls: "bg-pine-50 text-pine-700 border-pine-200", dot: "bg-pine-500" },
+  "in-progress": { label: "قيد الكشف", cls: "bg-sea-50 text-sea-700 border-sea-500/30", dot: "bg-sea-500" },
+  completed: { label: "مكتمل", cls: "bg-mist text-ink/55 border-line", dot: "bg-ink/30" },
+  cancelled: { label: "ملغي", cls: "bg-clay-50 text-clay-700 border-clay-500/25", dot: "bg-clay-500" },
+};
+
+export const BLOOD_TYPES = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+
+export const CITIES = ["الرياض", "جدة", "الدمام", "مكة المكرمة", "المدينة المنورة", "الخبر", "تبوك", "أبها", "بريدة", "حائل"];
+
+export const INSURANCES = ["تأمين صحي — فئة أ", "تأمين صحي — فئة ب", "وزارة الصحة", "خاص (بدون تأمين)"];
+
+export const RECORD_TYPES = ["كشف عام", "متابعة ضغط", "متابعة سكري", "فحص قلب", "تطعيم", "تحاليل مخبرية", "أشعة"];
