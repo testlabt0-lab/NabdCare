@@ -1,0 +1,250 @@
+// ============================================================
+// Nabd — Secure Medical Platform · PostgreSQL 16 schema
+// PHI fields are stored AES-256-GCM encrypted (see common/crypto)
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DOCTOR
+  PATIENT
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum ApptStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum RxStatus {
+  ACTIVE
+  COMPLETED
+  REVOKED
+}
+
+enum Severity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+model User {
+  id            String    @id @default(cuid())
+  username      String    @unique
+  passwordHash  String // argon2id
+  name          String
+  role          Role      @default(DOCTOR)
+  specialty     String?
+  color         String    @default("#14654c")
+  active        Boolean   @default(true)
+  failedLogins  Int       @default(0)
+  lockedUntil   DateTime?
+  lastLoginAt   DateTime?
+
+  // TOTP 2FA
+  twoFAEnabled Boolean @default(false)
+  twoFASecret  String?
+
+  patient       Patient?
+  refreshTokens RefreshToken[]
+  memberships   ConversationMember[]
+  sentMessages  Message[]
+  doctorAppts   Appointment[]      @relation("DoctorAppointments")
+  records       MedicalRecord[]
+  prescriptions Prescription[]
+  audits        AuditLog[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+
+  @@index([role, active])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique // sha256 — never store raw tokens
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device    String?
+  ip        String?
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([userId, revokedAt])
+}
+
+model Patient {
+  id                  String   @id @default(cuid())
+  userId              String?  @unique
+  user                User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name                String
+  encryptedNationalId String? // AES-256-GCM(nationalId)
+  gender              Gender
+  birthDate           DateTime
+  phone               String
+  city                String   @default("الرياض")
+  bloodType           String   @default("A+")
+  insurance           String   @default("خاص (بدون تأمين)")
+  chronic             String[]
+  allergies           String[]
+  notes               String?
+
+  appointments Appointment[]
+  records      MedicalRecord[]
+  prescriptions Prescription[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+}
+
+model Appointment {
+  id        String     @id @default(cuid())
+  patientId String
+  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId  String
+  doctor    User       @relation("DoctorAppointments", fields: [doctorId], references: [id])
+  date      DateTime // date-only (midnight)
+  time      String // "09:30"
+  type      String
+  status    ApptStatus @default(PENDING)
+  notes     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([doctorId, date, status])
+  @@index([patientId, date])
+}
+
+model MedicalRecord {
+  id         String   @id @default(cuid())
+  patientId  String
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId   String
+  doctor     User     @relation(fields: [doctorId], references: [id])
+  date       DateTime
+  type       String
+  symptoms   String?
+  diagnosis  String
+  notes      String?
+  bp         String   @default("120/80")
+  hr         Int      @default(72)
+  temp       Float    @default(36.6)
+  weight     Float    @default(70)
+  createdAt  DateTime @default(now())
+
+  @@index([patientId, date])
+}
+
+model Prescription {
+  id         String             @id @default(cuid())
+  patientId  String
+  patient    Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId   String
+  doctor     User               @relation(fields: [doctorId], references: [id])
+  diagnosis  String
+  status     RxStatus           @default(ACTIVE)
+  notes      String?
+  items      PrescriptionItem[]
+  createdAt  DateTime           @default(now())
+
+  @@index([patientId, status])
+}
+
+model PrescriptionItem {
+  id             String       @id @default(cuid())
+  prescriptionId String
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  name           String
+  dose           String
+  frequency      String
+  duration       String
+}
+
+model Conversation {
+  id        String               @id @default(cuid())
+  members   ConversationMember[]
+  messages  Message[]
+  createdAt DateTime             @default(now())
+}
+
+model ConversationMember {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  unread         Int          @default(0)
+  lastReadAt     DateTime?
+
+  @@unique([conversationId, userId])
+  @@index([userId, unread])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id])
+  body           String // encrypted at rest
+  sentAt         DateTime     @default(now())
+
+  @@index([conversationId, sentAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // appointment | message | rx | system
+  text      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read, createdAt])
+}
+
+// Tamper-evident audit trail: each entry chains the hash of the previous one
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actorName  String
+  action     String
+  details    String?
+  severity   Severity @default(INFO)
+  ip         String?
+  userAgent  String?
+  prevHash   String?
+  hash       String // sha256(prevHash + payload)
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([severity])
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

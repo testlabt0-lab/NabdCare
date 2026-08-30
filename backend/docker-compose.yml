@@ -1,0 +1,43 @@
+# Nabd — local infrastructure
+# Run: docker compose up -d
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: nabd-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nabd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nabd_dev_pw}
+      POSTGRES_DB: nabd
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nabd -d nabd"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional: visual DB browser at http://localhost:8080
+  adminer:
+    image: adminer:4
+    container_name: nabd-adminer
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Optional: Redis for sessions/cache/rate-limit state in production-like runs
+  redis:
+    image: redis:7-alpine
+    container_name: nabd-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-nabd_redis_pw}"]
+    ports:
+      - "6379:6379"
+
+volumes:
+  pgdata:

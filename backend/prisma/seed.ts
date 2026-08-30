@@ -1,0 +1,111 @@
+/**
+ * Nabd — database seed
+ * Run: npm run prisma:seed  (after prisma migrate)
+ * Demo credentials share the password: 123456 (argon2id-hashed at runtime)
+ */
+import { PrismaClient, Role, Gender } from "@prisma/client";
+import * as argon2 from "argon2";
+
+const prisma = new PrismaClient();
+
+const day = (offset: number) => {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + offset);
+  return d;
+};
+
+async function main() {
+  const pw = await argon2.hash("123456", { type: argon2.argon2id });
+
+  // ---------- users ----------
+  const admin = await prisma.user.upsert({
+    where: { username: "reception" },
+    update: {},
+    create: { username: "reception", passwordHash: pw, name: "ليلى الحسن", role: Role.ADMIN, color: "#2f7fa3", twoFAEnabled: true },
+  });
+  const doc1 = await prisma.user.upsert({
+    where: { username: "doctor" },
+    update: {},
+    create: { username: "doctor", passwordHash: pw, name: "د. أحمد المصري", role: Role.DOCTOR, specialty: "أمراض القلب", color: "#14654c", twoFAEnabled: true },
+  });
+  const doc2 = await prisma.user.upsert({
+    where: { username: "sarah" },
+    update: {},
+    create: { username: "sarah", passwordHash: pw, name: "د. سارة الخطيب", role: Role.DOCTOR, specialty: "طب الأطفال", color: "#a83c5b" },
+  });
+  const patUser = await prisma.user.upsert({
+    where: { username: "patient" },
+    update: {},
+    create: { username: "patient", passwordHash: pw, name: "مريم عبدالله السالم", role: Role.PATIENT, color: "#7a4fa3" },
+  });
+
+  // ---------- patients ----------
+  const p1 = await prisma.patient.upsert({
+    where: { userId: patUser.id },
+    update: {},
+    create: {
+      userId: patUser.id, name: "مريم عبدالله السالم", gender: Gender.FEMALE, birthDate: new Date("1991-04-12"),
+      phone: "0551234567", city: "الرياض", bloodType: "A+", insurance: "تأمين صحي — فئة أ",
+      chronic: ["ارتفاع ضغط الدم"], allergies: ["البنسلين"], notes: "تفضل التواصل عبر الرسائل قبل الزيارة.",
+    },
+  });
+  const p2 = await prisma.patient.create({
+    data: {
+      name: "محمد سعد الغامدي", gender: Gender.MALE, birthDate: new Date("1979-08-03"), phone: "0559871122",
+      city: "جدة", bloodType: "O-", chronic: ["سكري النوع الثاني", "ارتفاع ضغط الدم"],
+    },
+  });
+  const p3 = await prisma.patient.create({
+    data: {
+      name: "عبدالله ناصر القحطاني", gender: Gender.MALE, birthDate: new Date("1966-11-30"), phone: "0503339001",
+      city: "الرياض", bloodType: "A-", chronic: ["قصور الشريان التاجي"], notes: "يستخدم مسيل دم — يُمنع إيقافه دون استشارة.",
+    },
+  });
+
+  // ---------- appointments ----------
+  await prisma.appointment.createMany({
+    data: [
+      { patientId: p3.id, doctorId: doc1.id, date: day(0), time: "09:00", type: "متابعة دورية", status: "COMPLETED" },
+      { patientId: p1.id, doctorId: doc1.id, date: day(0), time: "10:30", type: "متابعة دورية", status: "IN_PROGRESS" },
+      { patientId: p2.id, doctorId: doc1.id, date: day(0), time: "13:30", type: "مراجعة نتائج", status: "PENDING" },
+      { patientId: p2.id, doctorId: doc1.id, date: day(1), time: "09:30", type: "متابعة دورية", status: "CONFIRMED" },
+      { patientId: p1.id, doctorId: doc1.id, date: day(6), time: "10:30", type: "متابعة دورية", status: "CONFIRMED", notes: "قياس ضغط + تخطيط قلب." },
+      { patientId: p3.id, doctorId: doc1.id, date: day(-3), time: "13:00", type: "فحص قلب", status: "COMPLETED" },
+    ],
+  });
+
+  // ---------- medical records ----------
+  await prisma.medicalRecord.createMany({
+    data: [
+      { patientId: p1.id, doctorId: doc1.id, date: day(-6), type: "متابعة ضغط", symptoms: "صداع خفيف صباحي", diagnosis: "ضغط غير منضبط جزئيًا — تعديل الجرعة", bp: "142/92", hr: 78, temp: 36.8, weight: 68 },
+      { patientId: p1.id, doctorId: doc1.id, date: day(-34), type: "متابعة ضغط", diagnosis: "ارتفاع ضغط — استجابة أولية", bp: "138/88", hr: 75 },
+      { patientId: p3.id, doctorId: doc1.id, date: day(-1), type: "فحص قلب", symptoms: "نهجان عند صعود الدرج", diagnosis: "قصور تاجي مستقر", bp: "128/80", hr: 66, weight: 82 },
+    ],
+  });
+
+  // ---------- prescriptions ----------
+  await prisma.prescription.create({
+    data: {
+      patientId: p1.id, doctorId: doc1.id, diagnosis: "ارتفاع ضغط الدم — متابعة", notes: "مراقبة الضغط يوميًا وتسجيل القراءات.",
+      items: {
+        create: [
+          { name: "أملوديبين", dose: "5 ملغ", frequency: "مرة واحدة صباحًا", duration: "30 يومًا" },
+          { name: "أسبرين أطفال", dose: "81 ملغ", frequency: "مرة واحدة بعد الغداء", duration: "30 يومًا" },
+        ],
+      },
+    },
+  });
+
+  // ---------- settings ----------
+  await prisma.setting.upsert({ where: { key: "security" }, update: {}, create: { key: "security", value: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true } } });
+
+  console.log("✔ Nabd seeded — login with: reception / doctor / patient  (password: 123456)");
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());
