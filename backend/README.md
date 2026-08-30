@@ -4,11 +4,22 @@
 
 ## التشغيل خلال دقائق
 
+### الطريقة السريعة (أمر واحد)
+
 ```bash
 cd backend
-cp .env.example .env          # عدّل الأسرار (64 محرف سداسي عشوائي لكل مفتاح)
+./start.sh        # macOS / Linux — يفحص Docker، يولّد أسرار .env عشوائية، يهاجر، يبذر، ويشغّل
+start.bat         # Windows
+```
+
+### يدويًا
+
+```bash
+cd backend
+cp .env.example .env          # عدّل الأسرار (64 محرفًا سداسيًا لكل مفتاح) — أو دع start.sh يولّدها
 docker compose up -d          # PostgreSQL 16 + Adminer(:8080) + Redis
 npm install
+npx prisma generate
 npx prisma migrate dev --name init
 npm run prisma:seed           # بيانات تجريبية — كلمة المرور للجميع: 123456
 npm run start:dev             # http://localhost:3001/api/v1
