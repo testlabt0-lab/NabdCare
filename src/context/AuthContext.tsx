@@ -9,6 +9,7 @@ interface AuthState {
   privacy: boolean;
   togglePrivacy: () => void;
   login: (username: string, password: string) => Promise<User>;
+  loginWithPasskey: () => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -39,6 +40,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return u;
   }, []);
 
+  const loginWithPasskey = useCallback(async () => {
+    const u = await api.passkeyLogin();
+    setUser(u);
+    return u;
+  }, []);
+
   const logout = useCallback(async () => {
     await api.logout();
     setUser(null);
@@ -51,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  return <Ctx.Provider value={{ user, booting, privacy, togglePrivacy, login, logout }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, booting, privacy, togglePrivacy, login, loginWithPasskey, logout }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth(): AuthState {

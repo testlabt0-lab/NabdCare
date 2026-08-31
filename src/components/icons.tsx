@@ -76,6 +76,11 @@ export const IcGlobe = make(<><circle cx="12" cy="12" r="10" /><path d="M2 12h20
 export const IcCalendarPlus = make(<><rect x="3" y="4.5" width="18" height="17" rx="2.5" /><path d="M16 2.5v4" /><path d="M8 2.5v4" /><path d="M3 10h18" /><path d="M12 13.5v5" /><path d="M9.5 16h5" /></>);
 export const IcDrop = make(<path d="M12 2.7s6.5 7 6.5 11.8a6.5 6.5 0 0 1-13 0C5.5 9.7 12 2.7 12 2.7z" />);
 export const IcScale = make(<><path d="M5 20h14" /><path d="M12 3v3" /><path d="M5 6.5h14l1.5 4.5a3 3 0 0 1-6 0L13 6.5" /><path d="M5 6.5L3.5 11a3 3 0 0 0 6 0L8 6.5" /></>);
+export const IcVideo = make(<><path d="M2.5 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2z" /><path d="M15.5 10.5l6-3.5v10l-6-3.5" /></>);
+export const IcMic = make(<><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0" /><path d="M12 17v4" /><path d="M8.5 21h7" /></>);
+export const IcMicOff = make(<><path d="M9 9v5a3 3 0 0 0 5.2 2" /><path d="M15 9.5V5a3 3 0 0 0-5.9-.8" /><path d="M5 10a7 7 0 0 0 10.6 6" /><path d="M19 10a7 7 0 0 1-.3 2.1" /><path d="M12 17v4" /><path d="M2 2l20 20" /></>);
+export const IcFingerprint = make(<><path d="M12 11a2.5 2.5 0 0 1 2.5 2.5c0 2.5-.5 5-1.5 7" /><path d="M9.5 13.5c0 3-.5 5.5-1.5 7.5" /><path d="M7 9.5A6 6 0 0 1 18 13c0 1.7-.1 3.4-.4 5" /><path d="M4.6 12.7A9 9 0 0 1 12 4a9 9 0 0 1 8.6 6.3" /><path d="M12 7.5a5.5 5.5 0 0 1 5.5 5.5c0 2.9-.4 5.6-1.2 8" /><path d="M2.5 8.5A12 12 0 0 1 12 2.5c1.5 0 3 .3 4.4.8" /></>);
+export const IcSignal = make(<><path d="M2 20h.01" /><path d="M7 20v-4" /><path d="M12 20v-8" /><path d="M17 20V8" /><path d="M22 20V4" /></>);
 export const IcPrinter = make(<><path d="M6 9V3h12v6" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" rx="1.5" /></>);
 export const IcQr = make(<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3.5v3.5H14z" /><path d="M21 14v3.5" /><path d="M14 21h3.5" /><path d="M21 21h.01" /></>);
 export const IcHeart = make(<path d="M19.5 13.6L12 21l-7.5-7.4A5.2 5.2 0 1 1 12 6.3a5.2 5.2 0 1 1 7.5 7.3z" />);

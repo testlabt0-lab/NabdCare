@@ -77,3 +77,10 @@ export const doctorAvailability: Api["doctorAvailability"] = (...a) => impl().th
 /* ---- vitals ---- */
 export const listVitals: Api["listVitals"] = (...a) => impl().then((m) => m.listVitals(...a));
 export const addVital: Api["addVital"] = (...a) => impl().then((m) => m.addVital(...a));
+
+/* ---- passkeys (WebAuthn) ---- */
+export const passkeySetup: Api["passkeySetup"] = (...a) => impl().then((m) => m.passkeySetup(...a));
+export const passkeyLogin: Api["passkeyLogin"] = (...a) => impl().then((m) => m.passkeyLogin(...a));
+
+/* ---- FHIR export ---- */
+export const exportFhir: Api["exportFhir"] = (...a) => impl().then((m) => m.exportFhir(...a));

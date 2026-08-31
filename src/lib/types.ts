@@ -13,6 +13,7 @@ export interface User {
   patientId?: string;
   lastLogin?: string;
   createdAt: string;
+  passkeys?: { id: string; createdAt: string }[];
 }
 
 export interface Patient {
@@ -44,6 +45,7 @@ export interface Appointment {
   status: ApptStatus;
   notes?: string;
   createdAt: string;
+  reminded?: { h24?: boolean; h2?: boolean };
 }
 
 export interface Conversation {

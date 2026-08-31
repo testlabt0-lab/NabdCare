@@ -313,6 +313,24 @@ export async function addVital(data: {
   return http<{ reading: VitalsLog; alert?: string }>("/vitals", { method: "POST", body: data });
 }
 
+/* ---- passkeys (real WebAuthn against /auth/passkey/*) ---- */
+
+export async function passkeySetup(username: string, password: string): Promise<{ name: string }> {
+  return http<{ name: string }>("/auth/passkey/setup", { method: "POST", body: { username, password } });
+}
+
+export async function passkeyLogin(): Promise<User> {
+  const r = await http<{ accessToken: string; refreshToken: string; user: User }>("/auth/passkey/login", { method: "POST" });
+  saveTokens({ accessToken: r.accessToken, refreshToken: r.refreshToken });
+  return r.user;
+}
+
+/* ---- FHIR export (GET /patients/:id/fhir) ---- */
+
+export async function exportFhir(patientId: string): Promise<Record<string, unknown>> {
+  return http<Record<string, unknown>>(`/patients/${patientId}/fhir`);
+}
+
 /* ---- drug interactions (real endpoint: GET /interactions/check) ---- */
 
 export async function checkInteractions(drugs: string[], allergies: string[] = []): Promise<InteractionResult> {

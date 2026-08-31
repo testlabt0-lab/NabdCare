@@ -6,7 +6,8 @@ import type { Appointment, Patient } from "../lib/types";
 import { APPT_STATUS_META, APPT_TYPES, RECORD_TYPES, type ApptStatus } from "../lib/types";
 import { addDaysISO, cx, dayName, fmtDate, isoDate, monthTitle, todayISO, weekDays, weekStart } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, SkeletonRows, StatusBadge, Tag, useToast } from "../components/ui";
-import { IcCalendar, IcCheck, IcChevE, IcChevS, IcClock, IcPlus, IcStetho, IcX, IcFile } from "../components/icons";
+import { IcCalendar, IcCheck, IcChevE, IcChevS, IcClock, IcPlus, IcStetho, IcVideo, IcX, IcFile } from "../components/icons";
+import TelehealthRoom from "./Telehealth";
 
 const TIMES = Array.from({ length: 24 }, (_, i) => `${String(8 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "0"}`);
 const STATUS_FILTERS: (ApptStatus | "all")[] = ["all", "pending", "confirmed", "in-progress", "completed", "cancelled"];
@@ -94,10 +95,10 @@ function BookingModal({ patients, staff, selfPatientId, presetPatient, onClose, 
 
 /* ================= completion modal ================= */
 
-function CompleteModal({ appt, onClose, onDone }: { appt: Appointment; onClose: () => void; onDone: () => void }) {
+function CompleteModal({ appt, initialNotes = "", onClose, onDone }: { appt: Appointment; initialNotes?: string; onClose: () => void; onDone: () => void }) {
   const { push } = useToast();
   const [withRecord, setWithRecord] = useState(true);
-  const [f, setF] = useState({ type: RECORD_TYPES[0], symptoms: "", diagnosis: "", notes: "", bp: "120/80", hr: 72, temp: 36.6, weight: 70 });
+  const [f, setF] = useState({ type: RECORD_TYPES[0], symptoms: "", diagnosis: "", notes: initialNotes, bp: "120/80", hr: 72, temp: 36.6, weight: 70 });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -160,6 +161,8 @@ export default function Appointments({ param, nav }: { param?: string; nav: (r: 
   const [booking, setBooking] = useState<{ open: boolean; presetPatient?: string }>({ open: false });
   const [detail, setDetail] = useState<Appointment | null>(null);
   const [completing, setCompleting] = useState<Appointment | null>(null);
+  const [completingNotes, setCompletingNotes] = useState("");
+  const [video, setVideo] = useState<Appointment | null>(null);
   const [busyAct, setBusyAct] = useState(false);
 
   const role = user!.role;
@@ -335,10 +338,19 @@ export default function Appointments({ param, nav }: { param?: string; nav: (r: 
                 {(detail.status === "confirmed" || detail.status === "pending") && role === "doctor" && (
                   <Btn variant="outline" loading={busyAct} onClick={() => act(detail.id, "in-progress")}><IcStetho size={15} /> بدء الكشف</Btn>
                 )}
+                {(detail.status === "confirmed" || detail.status === "in-progress") && role === "doctor" && (
+                  <Btn variant="dark" onClick={() => { setVideo(detail); setDetail(null); }}><IcVideo size={15} /> مكالمة فيديو</Btn>
+                )}
                 {role === "doctor" && (
-                  <Btn onClick={() => { setCompleting(detail); setDetail(null); }}><IcFile size={15} /> إكمال الزيارة</Btn>
+                  <Btn onClick={() => { setCompletingNotes(""); setCompleting(detail); setDetail(null); }}><IcFile size={15} /> إكمال الزيارة</Btn>
                 )}
                 <Btn variant="danger" loading={busyAct} onClick={() => act(detail.id, "cancelled")}><IcX size={15} /> إلغاء</Btn>
+              </div>
+            )}
+            {(detail.status === "confirmed" || detail.status === "in-progress") && role === "patient" && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-pine-700">الموعد مؤكد — يمكنك الانضمام للاستشارة عن بُعد</p>
+                <Btn variant="dark" onClick={() => { setVideo(detail); setDetail(null); }}><IcVideo size={15} /> انضم للمكالمة</Btn>
               </div>
             )}
             {role === "patient" && detail.status === "pending" && (
@@ -350,9 +362,39 @@ export default function Appointments({ param, nav }: { param?: string; nav: (r: 
 
       {completing && (
         <Modal title="إكمال الزيارة" subtitle={pNameOf(completing.patientId)} onClose={() => setCompleting(null)} wide>
-          <CompleteModal appt={completing} onClose={() => setCompleting(null)} onDone={() => { setCompleting(null); void reload(); }} />
+          <CompleteModal appt={completing} initialNotes={completingNotes} onClose={() => setCompleting(null)}
+            onDone={() => { setCompleting(null); setCompletingNotes(""); void reload(); }} />
         </Modal>
       )}
+
+      {video && (() => {
+        const pt = patients.find((p) => p.id === video.patientId);
+        const isDoctor = role === "doctor";
+        return (
+          <TelehealthRoom
+            selfName={user!.name}
+            selfColor={user!.color}
+            selfTitle={isDoctor ? "طبيب" : "مريض"}
+            peer={
+              isDoctor
+                ? { name: pNameOf(video.patientId), color: pt?.gender === "female" ? "#a83c5b" : "#14654c", title: "مريض" }
+                : { name: docOf(video.doctorId), color: "#2f7fa3", title: "طبيب" }
+            }
+            isDoctor={isDoctor}
+            onClose={() => setVideo(null)}
+            onEnd={(notesText, secs) => {
+              setVideo(null);
+              const dur = secs >= 60 ? `${Math.round(secs / 60)} دقيقة` : `${secs} ثانية`;
+              if (isDoctor && video.status !== "completed" && video.status !== "cancelled") {
+                setCompletingNotes(`استشارة عن بُعد (${dur})${notesText ? " — " + notesText : ""}`);
+                setCompleting(video);
+              } else {
+                push("success", "انتهت المكالمة");
+              }
+            }}
+          />
+        );
+      })()}
 
       {visible && visible.length === 0 && statusFilter === "all" && (
         <div className="card">

@@ -103,6 +103,57 @@ export class PatientsService {
     await this.audit.write({ userId: actor.sub, actorName: actor.name, action: "حذف سجل مريض", details: p.name, severity: Severity.WARNING });
     return { ok: true };
   }
+
+  /** HL7 FHIR R4 collection bundle — Patient · Conditions · Observations · MedicationRequests · Encounters */
+  async fhir(id: string, actor: JwtPayload) {
+    const p = await this.prisma.patient.findUnique({ where: { id } });
+    if (!p) throw new NotFoundException("المريض غير موجود");
+    if (actor.role === Role.PATIENT && p.userId !== actor.sub) throw new ForbiddenException("لا تملك صلاحية تصدير هذا الملف");
+
+    const [records, rxs, vitals] = await Promise.all([
+      this.prisma.medicalRecord.findMany({ where: { patientId: id } }),
+      this.prisma.prescription.findMany({ where: { patientId: id }, include: { items: true } }),
+      this.prisma.vitalReading.findMany({ where: { patientId: id } }),
+    ]);
+
+    const ref = { reference: `Patient/${p.id}` };
+    const entries: object[] = [];
+    const parts = p.name.trim().split(/\s+/);
+    entries.push({
+      resource: {
+        resourceType: "Patient", id: p.id,
+        identifier: [{ value: p.encryptedNationalId ? "[encrypted]" : undefined }],
+        name: [{ family: parts[parts.length - 1], given: parts.slice(0, -1) }],
+        gender: p.gender === "FEMALE" ? "female" : "male",
+        birthDate: p.birthDate.toISOString().slice(0, 10),
+        telecom: [{ system: "phone", value: p.phone }],
+        address: [{ city: p.city, country: "SA" }],
+      },
+    });
+    p.chronic.forEach((c, i) => entries.push({ resource: { resourceType: "Condition", id: `${p.id}-c${i}`, subject: ref, code: { text: c } } }));
+    p.allergies.forEach((a, i) => entries.push({ resource: { resourceType: "AllergyIntolerance", id: `${p.id}-a${i}`, patient: ref, code: { text: a }, criticality: "high" } }));
+    vitals.forEach((v, i) => {
+      if (v.bpSys != null && v.bpDia != null)
+        entries.push({ resource: { resourceType: "Observation", id: `${p.id}-bp${i}`, status: "final", subject: ref, effectiveDateTime: v.recordedAt, code: { text: "ضغط الدم" }, component: [ { code: { text: "انقباضي" }, valueQuantity: { value: v.bpSys, unit: "mmHg" } }, { code: { text: "انبساطي" }, valueQuantity: { value: v.bpDia, unit: "mmHg" } } ] } });
+      if (v.hr != null) entries.push({ resource: { resourceType: "Observation", id: `${p.id}-hr${i}`, status: "final", subject: ref, effectiveDateTime: v.recordedAt, code: { text: "النبض" }, valueQuantity: { value: v.hr, unit: "/min" } } });
+      if (v.glucose != null) entries.push({ resource: { resourceType: "Observation", id: `${p.id}-gl${i}`, status: "final", subject: ref, effectiveDateTime: v.recordedAt, code: { text: "سكر الدم" }, valueQuantity: { value: v.glucose, unit: "mg/dL" } } });
+    });
+    rxs.forEach((r) => r.items.forEach((it, i) => entries.push({
+      resource: {
+        resourceType: "MedicationRequest", id: `${r.id}-m${i}`,
+        status: r.status === "ACTIVE" ? "active" : "completed", intent: "order", subject: ref,
+        medicationCodeableConcept: { text: it.name },
+        dosageInstruction: [{ text: `${it.dose} — ${it.frequency} لمدة ${it.duration}` }],
+        authoredOn: r.createdAt.toISOString(),
+      },
+    })));
+    records.forEach((rec) => entries.push({
+      resource: { resourceType: "Encounter", id: rec.id, status: "finished", class: { code: "AMB" }, subject: ref, type: [{ text: rec.type }], period: { start: rec.date.toISOString() }, reasonCode: [{ text: rec.diagnosis }] },
+    }));
+
+    await this.audit.write({ userId: actor.sub, actorName: actor.name, action: "تصدير ملف بصيغة FHIR", details: p.name, severity: Severity.INFO });
+    return { resourceType: "Bundle", type: "collection", timestamp: new Date().toISOString(), total: entries.length, entry: entries };
+  }
 }
 
 /* ================= controller ================= */
@@ -116,6 +167,12 @@ export class PatientsController {
   @Get()
   list(@CurrentUser() user: JwtPayload) {
     return this.service.list(user);
+  }
+
+  /* must precede the generic :id route */
+  @Get(":id/fhir")
+  async fhir(@Param("id") id: string, @CurrentUser() user: JwtPayload) {
+    return this.service.fhir(id, user);
   }
 
   @Get(":id")

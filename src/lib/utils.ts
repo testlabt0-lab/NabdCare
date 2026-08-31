@@ -122,6 +122,23 @@ export function greeting(): string {
 
 export const AVATAR_COLORS = ["#14654c", "#2f7fa3", "#b3652e", "#7a4fa3", "#a83c5b", "#3d7a8c", "#8a6d1f", "#4f6d3a"];
 
+/* ---------- WebAuthn helpers ---------- */
+
+export function b64url(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = "";
+  bytes.forEach((b) => { s += String.fromCharCode(b); });
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function fromB64url(s: string): Uint8Array {
+  const b = s.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b + "=".repeat((4 - (b.length % 4)) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 export function download(filename: string, content: string, type = "application/json") {
   const blob = new Blob([content], { type: type + ";charset=utf-8" });
   const url = URL.createObjectURL(blob);

@@ -8,8 +8,9 @@ import type {
   MedicalRecord, AuditEntry, AppNotification, Settings, DB, Session, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
 } from "./types";
-import { addDaysISO, delay, hash, todayISO, uid } from "./utils";
+import { addDaysISO, b64url, delay, fromB64url, hash, todayISO, uid } from "./utils";
 import { evaluateInteractions, type InteractionResult } from "./interactions";
+import { toFhirBundle } from "./fhir";
 
 export class ApiError extends Error {}
 
@@ -324,6 +325,7 @@ export async function createRecord(data: Omit<MedicalRecord, "id" | "doctorId">)
 
 export async function listNotifications(): Promise<AppNotification[]> {
   const u = requireAuth();
+  sweepReminders();
   await delay(200);
   return getDB().notifications.filter((n) => n.userId === u.id).slice(0, 30);
 }
@@ -564,6 +566,159 @@ export async function addVital(data: {
 }
 
 /* ================= drug interaction checker ================= */
+
+/* ================= FHIR R4 export ================= */
+
+export async function exportFhir(patientId: string): Promise<Record<string, unknown>> {
+  const u = requireAuth();
+  await delay(420);
+  const db = getDB();
+  const patient = db.patients.find((p) => p.id === patientId);
+  if (!patient) throw new ApiError("المريض غير موجود");
+  if (u.role === "patient" && patient.userId !== u.id) throw new ApiError("لا تملك صلاحية تصدير هذا الملف");
+  const records = db.records.filter((r) => r.patientId === patientId);
+  const rxs = db.prescriptions.filter((r) => r.patientId === patientId);
+  const vitals = (db.vitalsLogs ?? []).filter((v) => v.patientId === patientId);
+  const bundle = toFhirBundle(patient, records, rxs, vitals);
+  auditPush(db, u.id, u.name, "تصدير ملف بصيغة FHIR", `${patient.name} — ${bundle.total} موردًا`, "info");
+  persist();
+  return bundle;
+}
+
+/* ================= appointment reminders (live sweep) ================= */
+
+/**
+ * Idempotent sweep: for every confirmed/in-progress appointment of the caller
+ * within 24h / 2h, push one reminder per threshold to both parties.
+ * Runs on every notification poll — reminders appear while you wait.
+ */
+export function sweepReminders(): void {
+  let u: User;
+  try {
+    u = requireAuth();
+  } catch {
+    return;
+  }
+  const db = getDB();
+  const now = Date.now();
+  const involved = db.appointments.filter((a) => {
+    if (a.status !== "confirmed" && a.status !== "in-progress") return false;
+    const patient = db.patients.find((p) => p.id === a.patientId);
+    return patient?.userId === u.id || a.doctorId === u.id;
+  });
+  let changed = false;
+  for (const a of involved) {
+    const at = new Date(`${a.date}T${a.time}:00`).getTime();
+    const hrs = (at - now) / 3600_000;
+    if (hrs <= 0 || hrs > 24) continue;
+    const patient = db.patients.find((p) => p.id === a.patientId);
+    const doc = db.users.find((x) => x.id === a.doctorId);
+    a.reminded = a.reminded ?? {};
+    if (hrs <= 2 && !a.reminded.h2) {
+      a.reminded.h2 = true;
+      if (patient?.userId)
+        notifyPush(db, patient.userId, "appointment", `بعد أقل من ساعتين: موعدك ${a.time} مع ${doc?.name ?? "الطبيب"} — ${a.type}`);
+      notifyPush(db, a.doctorId, "appointment", `موعدك القادم بعد أقل من ساعتين: ${patient?.name ?? "مريض"} — ${a.time} (${a.type})`);
+      changed = true;
+    } else if (hrs <= 24 && !a.reminded.h24) {
+      a.reminded.h24 = true;
+      if (patient?.userId)
+        notifyPush(db, patient.userId, "appointment", `تذكير: موعدك ${a.date} الساعة ${a.time} مع ${doc?.name ?? "الطبيب"} — ${a.type}`);
+      notifyPush(db, a.doctorId, "appointment", `تذكير بجدولك: ${patient?.name ?? "مريض"} — ${a.date} ${a.time} (${a.type})`);
+      changed = true;
+    }
+  }
+  if (changed) persist();
+}
+
+/* ================= passkeys (WebAuthn — real browser API) ================= */
+
+function webauthnReady(): boolean {
+  return typeof window !== "undefined" && !!window.isSecureContext && !!navigator.credentials?.create;
+}
+
+function challengeBytes(): ArrayBuffer {
+  return crypto.getRandomValues(new Uint8Array(32)).buffer as ArrayBuffer;
+}
+
+/** Verify password, then register a platform authenticator for the account */
+export async function passkeySetup(username: string, password: string): Promise<{ name: string }> {
+  await delay(250);
+  if (!webauthnReady()) throw new ApiError("بيئة المتصفح لا تدعم مفاتيح الأمان (تتطلب اتصالًا آمنًا HTTPS أو localhost)");
+  const db = getDB();
+  const user = db.users.find((x) => x.username === username);
+  if (!user || user.passwordHash !== hash(password)) {
+    auditPush(db, "unknown", username, "محاولة إعداد مفتاح أمان فاشلة", "بيانات دخول خاطئة", "warning");
+    persist();
+    throw new ApiError("بيانات الدخول غير صحيحة");
+  }
+  let cred: PublicKeyCredential;
+  try {
+    cred = (await navigator.credentials.create({
+      publicKey: {
+        challenge: challengeBytes(),
+        rp: { id: window.location.hostname, name: "نَبض — منصة العيادة الآمنة" },
+        user: {
+          id: new TextEncoder().encode(user.id),
+          name: user.username,
+          displayName: user.name,
+        },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { userVerification: "preferred", residentKey: "preferred" },
+        timeout: 60_000,
+        attestation: "none",
+      },
+    })) as PublicKeyCredential;
+  } catch (e) {
+    throw new ApiError(e instanceof DOMException && e.name === "NotAllowedError" ? "أُلغيت موافقة المستشعر" : "تعذّر إنشاء المفتاح");
+  }
+  if (!cred) throw new ApiError("تعذّر إنشاء المفتاح");
+  user.passkeys = user.passkeys ?? [];
+  user.passkeys.push({ id: b64url(cred.rawId), createdAt: new Date().toISOString() });
+  auditPush(db, user.id, user.name, "تسجيل مفتاح أمان (Passkey)", "WebAuthn — تحقق من المستشعر", "info");
+  persist();
+  return { name: user.name };
+}
+
+/** Passwordless sign-in: let the authenticator pick a registered credential */
+export async function passkeyLogin(): Promise<User> {
+  await delay(150);
+  if (!webauthnReady()) throw new ApiError("بيئة المتصفح لا تدعم مفاتيح الأمان (تتطلب اتصالًا آمنًا HTTPS أو localhost)");
+  const db = getDB();
+  const registered = db.users.flatMap((x) => (x.passkeys ?? []).map((k) => ({ key: k, userId: x.id })));
+  if (registered.length === 0) throw new ApiError("لا توجد مفاتيح أمان مسجلة بعد — أعد مفتاحًا أولًا");
+
+  let assertion: PublicKeyCredential;
+  try {
+    assertion = (await navigator.credentials.get({
+      publicKey: {
+        challenge: challengeBytes(),
+        rpId: window.location.hostname,
+        allowCredentials: registered.map((r) => ({ type: "public-key" as const, id: fromB64url(r.key.id) as BufferSource })),
+        userVerification: "preferred",
+        timeout: 60_000,
+      },
+    })) as PublicKeyCredential;
+  } catch (e) {
+    throw new ApiError(e instanceof DOMException && e.name === "NotAllowedError" ? "أُلغيت موافقة المستشعر" : "فشل التحقق من المفتاح");
+  }
+  if (!assertion) throw new ApiError("فشل التحقق من المفتاح");
+
+  const credId = b64url(assertion.rawId);
+  const hit = registered.find((r) => r.key.id === credId);
+  const user = hit ? db.users.find((x) => x.id === hit.userId) : undefined;
+  if (!user) throw new ApiError("المفتاح غير مرتبط بأي حساب");
+
+  user.lastLogin = new Date().toISOString();
+  saveSession({
+    token: uid("tok"),
+    userId: user.id,
+    expiresAt: Date.now() + db.settings.sessionTimeoutMin * 60_000,
+  });
+  auditPush(db, user.id, user.name, "دخول بمفتاح أمان", "WebAuthn — بدون كلمة مرور", "info");
+  persist();
+  return user;
+}
 
 /** Evaluates a drug set against the knowledge base + patient allergies; every flagged check is audited */
 export async function checkInteractions(drugs: string[], allergies: string[] = []): Promise<InteractionResult> {

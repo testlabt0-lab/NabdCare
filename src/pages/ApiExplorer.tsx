@@ -18,11 +18,14 @@ const CATALOG: Group[] = [
       { m: "GET", p: "/auth/me", roles: ["الكل"], d: "بيانات الجلسة الحالية (بدون حقول حساسة)" },
       { m: "POST", p: "/auth/2fa/setup", roles: ["طبيب", "إدارة"], d: "إنشاء سر TOTP وإرجاع رابط otpauth:// لمسح QR" },
       { m: "POST", p: "/auth/2fa/verify", roles: ["طبيب", "إدارة"], d: "تفعيل التحقق الثنائي برمز من 6 أرقام", body: `{ "code": "483920" }` },
+      { m: "POST", p: "/auth/passkey/setup", roles: ["عام"], d: "تسجيل مفتاح أمان WebAuthn بعد التحقق من كلمة المرور — يُخزَّن معرّف المفتاح فقط، لا بصمات", body: `{ "username": "doctor", "password": "••••••" }` },
+      { m: "POST", p: "/auth/passkey/login", roles: ["عام"], d: "دخول بدون كلمة مرور عبر مستشعر الجهاز (بصمة/وجه/PIN) — يعيد زوج رموز جديدًا" },
     ],
   },
   {
     key: "patients", title: "المرضى", eps: [
       { m: "GET", p: "/patients", roles: ["الكل"], d: "قائمة مقيّدة: المريض يرى ملفه فقط، الطبيب والإدارة يرون السجل — الهوية تُفك تشفيرها عند العرض فقط" },
+      { m: "GET", p: "/patients/:id/fhir", roles: ["الكل"], d: "حزمة HL7 FHIR R4 كاملة: Patient · Conditions · Allergies · Observations · MedicationRequests · Encounters — جاهزة للتكامل مع المستشفيات ومنصة «وصفتي»" },
       { m: "GET", p: "/patients/:id", roles: ["الكل"], d: "ملف كامل مع فحص صلاحية الاطلاع وتسجيل أي محاولة مرفوضة" },
       { m: "POST", p: "/patients", roles: ["طبيب", "إدارة"], d: "تسجيل مريض — يُشفَّر رقم الهوية AES-256-GCM قبل التخزين", body: `{ "name": "سارة العمري", "gender": "FEMALE", "birthDate": "1990-05-14", "phone": "0551112233", "chronic": ["ربو"], "allergies": [] }` },
       { m: "PATCH", p: "/patients/:id", roles: ["طبيب", "إدارة"], d: "تعديل مع تدقيق كامل للتغييرات" },
@@ -71,6 +74,13 @@ const CATALOG: Group[] = [
       { m: "GET", p: "/conversations/:id/messages", roles: ["طبيب", "مريض"], d: "جلب الرسائل وتصفير عدّاد غير المقروء" },
       { m: "POST", p: "/conversations/:id/messages", roles: ["طبيب", "مريض"], d: "إرسال رسالة: إشعار + بث لحظي عبر المقبس + تدقيق", body: `{ "body": "قياس اليوم 128/84" }` },
       { m: "WS", p: "/ws  (socket.io)", roles: ["طبيب", "مريض"], d: "مقبس مرفوض بلا JWT. أحداث: message:new · message:typing — يُبث لغرفة user:{id}" },
+    ],
+  },
+  {
+    key: "tele", title: "الاستشارة عن بُعد والتذكيرات", eps: [
+      { m: "POST", p: "/appointments/:id/video", roles: ["طبيب", "مريض"], d: "فتح غرفة استشارة: رمز غرفة مؤقت + توكن WebRTC للطرفين — تنتهي الغرفة بتوثيق الزيارة تلقائيًا" },
+      { m: "WS", p: "/ws  (rtc:signal)", roles: ["طبيب", "مريض"], d: "إشارات التفاوض لمكالمة الفيديو تمر عبر المقبس الموثّق نفسه" },
+      { m: "POST", p: "/appointments/reminders/sweep", roles: ["إدارة"], d: "مولّد التذكيرات: قبل 24 ساعة وقبل ساعتين من كل موعد مؤكد — يعمل كمهمة مجدولة (cron) كل 5 دقائق، ويُدوَّن في التنبيهات" },
     ],
   },
   {

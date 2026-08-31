@@ -4,7 +4,7 @@ import * as api from "../lib/api";
 import { ApiError, type StaffInfo } from "../lib/api";
 import type { Appointment, MedicalRecord, Patient, Prescription, VitalsLog } from "../lib/types";
 import { RECORD_TYPES } from "../lib/types";
-import { ageOf, cx, fmtClock, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
+import { ageOf, cx, download, fmtClock, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, StatusBadge, Tag, useToast } from "../components/ui";
 import VitalsChart from "../components/VitalsChart";
 import { IcAlert, IcCalendar, IcChat, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPrinter, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcUser, IcX } from "../components/icons";
@@ -573,6 +573,16 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
     nav({ page: "messages", param: convId });
   };
 
+  const doFhir = async () => {
+    try {
+      const bundle = await api.exportFhir(patient.id);
+      download(`nabd-fhir-${patient.id}.json`, JSON.stringify(bundle, null, 2), "application/fhir+json");
+      push("success", `صُدّر الملف — ${String(bundle.total)} موردًا بصيغة FHIR R4`);
+    } catch (e) {
+      push("error", e instanceof ApiError ? e.message : "تعذّر التصدير");
+    }
+  };
+
   return (
     <div className="space-y-5">
       <Reveal>
@@ -606,6 +616,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
             </div>
             <div className="flex flex-wrap gap-2">
               <Btn variant="outline" onClick={() => setReportOpen(true)}><IcPrinter size={15} /> تقرير للطباعة</Btn>
+              <Btn variant="outline" onClick={() => void doFhir()} title="تصدير الملف بصيغة HL7 FHIR R4 للتكامل مع الأنظمة الصحية"><IcFile size={15} /> تصدير FHIR</Btn>
               {canMessage && <Btn variant="outline" onClick={startChat}><IcChat size={15} /> مراسلة</Btn>}
               {canEdit && (
                 <>

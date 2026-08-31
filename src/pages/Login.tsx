@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
-import { useToast, Btn } from "../components/ui";
+import { useToast, Btn, Modal } from "../components/ui";
+import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
 import { cx } from "../lib/utils";
-import { IcEye, IcEyeOff, IcLock, IcPulse, IcShieldCheck, IcUser, IcDb, IcStetho, IcChat } from "../components/icons";
+import { IcEye, IcEyeOff, IcFingerprint, IcLock, IcPulse, IcShieldCheck, IcUser, IcDb, IcStetho, IcChat } from "../components/icons";
 
 const DEMO = [
   { label: "طبيب", sub: "د. أحمد المصري", u: "doctor", icon: <IcStetho size={17} /> },
@@ -18,7 +19,7 @@ const FEATURES = [
 ];
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, loginWithPasskey } = useAuth();
   const { push } = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -26,6 +27,42 @@ export default function Login() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [shake, setShake] = useState(0);
+  const [pkSetup, setPkSetup] = useState(false);
+  const [pkU, setPkU] = useState("");
+  const [pkP, setPkP] = useState("");
+  const [pkBusy, setPkBusy] = useState(false);
+  const [pkErr, setPkErr] = useState("");
+
+  const doPasskeyLogin = async () => {
+    setBusy("pk");
+    setError("");
+    try {
+      const user = await loginWithPasskey();
+      push("success", `مرحبًا ${user.name} — دخول موثّق بمستشعر الجهاز`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "تعذّر التحقق من المفتاح");
+      setShake((s) => s + 1);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doPkSetup = async (e: FormEvent) => {
+    e.preventDefault();
+    setPkBusy(true);
+    setPkErr("");
+    try {
+      const r = await api.passkeySetup(pkU.trim(), pkP);
+      push("success", `سُجّل مفتاح الأمان لحساب ${r.name} — يمكنك الآن الدخول بلمسة`);
+      setPkSetup(false);
+      setPkU("");
+      setPkP("");
+    } catch (ex) {
+      setPkErr(ex instanceof ApiError ? ex.message : "تعذّر تسجيل المفتاح");
+    } finally {
+      setPkBusy(false);
+    }
+  };
 
   const doLogin = async (u: string, p: string, key: string) => {
     setBusy(key);
@@ -115,6 +152,30 @@ export default function Login() {
             </Btn>
           </form>
 
+          {/* passkeys (WebAuthn) */}
+          <div className="reveal mt-4 grid grid-cols-2 gap-2.5" style={{ animationDelay: "250ms" }}>
+            <button
+              onClick={() => void doPasskeyLogin()}
+              disabled={busy !== null}
+              className="flex items-center justify-center gap-2 rounded-xl border border-pine-200 bg-pine-50 px-3 py-3 text-xs font-bold text-pine-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-pine-400 hover:shadow-md disabled:opacity-50"
+              title="دخول بدون كلمة مرور عبر مستشعر الجهاز"
+            >
+              {busy === "pk" ? (
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+              ) : (
+                <IcFingerprint size={18} />
+              )}
+              الدخول بمفتاح الأمان
+            </button>
+            <button
+              onClick={() => setPkSetup(true)}
+              className="flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-3 text-xs font-bold text-ink/60 transition-all duration-200 hover:-translate-y-0.5 hover:border-pine-300 hover:text-pine-700 hover:shadow-md"
+            >
+              <IcFingerprint size={18} />
+              إعداد مفتاح جديد
+            </button>
+          </div>
+
           <div className="reveal mt-8" style={{ animationDelay: "280ms" }}>
             <div className="mb-3 flex items-center gap-3">
               <span className="h-px flex-1 bg-line" />
@@ -143,6 +204,31 @@ export default function Login() {
           </div>
         </div>
       </div>
+
+      {/* passkey setup */}
+      {pkSetup && (
+        <Modal title="إعداد مفتاح أمان" subtitle="تحقق من حسابك ثم وافق من مستشعر الجهاز (بصمة / وجه / PIN)" onClose={() => !pkBusy && setPkSetup(false)}>
+          <form onSubmit={(e) => void doPkSetup(e)} className="space-y-4">
+            <div>
+              <label className="field-label">اسم المستخدم</label>
+              <input className="field" dir="ltr" style={{ textAlign: "left" }} value={pkU} onChange={(e) => setPkU(e.target.value)} placeholder="doctor" autoComplete="username" />
+            </div>
+            <div>
+              <label className="field-label">كلمة المرور</label>
+              <input type="password" className="field" dir="ltr" style={{ textAlign: "left" }} value={pkP} onChange={(e) => setPkP(e.target.value)} autoComplete="current-password" />
+            </div>
+            {pkErr && <p className="anim-scale rounded-lg bg-clay-50 px-3.5 py-2.5 text-xs font-semibold text-clay-700">{pkErr}</p>}
+            <p className="flex items-start gap-2 rounded-lg bg-pine-50 px-3.5 py-2.5 text-[11px] leading-5 text-pine-700">
+              <IcFingerprint size={15} className="mt-0.5 shrink-0" />
+              يُنفَّذ التسجيل عبر WebAuthn الحقيقي في متصفحك — يتطلب اتصالًا آمنًا (HTTPS أو localhost) ومستشعرًا متاحًا.
+            </p>
+            <div className="flex justify-end gap-2 border-t border-line pt-4">
+              <Btn type="button" variant="ghost" onClick={() => setPkSetup(false)} disabled={pkBusy}>إلغاء</Btn>
+              <Btn type="submit" loading={pkBusy}><IcFingerprint size={15} /> تسجيل المفتاح</Btn>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {/* ---------- visual side ---------- */}
       <div className="pattern-cross relative hidden overflow-hidden bg-pine-950 lg:block">
