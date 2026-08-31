@@ -1,25 +1,40 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider, Spinner } from "./components/ui";
 import { Layout, type Page, type Route } from "./components/Layout";
 import * as api from "./lib/api";
 import type { Role } from "./lib/types";
 import { IcPulse } from "./components/icons";
-import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
-import Patients from "./pages/Patients";
-import PatientProfile from "./pages/PatientProfile";
-import Appointments from "./pages/Appointments";
-import Messages from "./pages/Messages";
-import Prescriptions from "./pages/Prescriptions";
-import Admin, { AuditPage } from "./pages/Admin";
-import Architecture from "./pages/Architecture";
-import Frameworks from "./pages/Frameworks";
-import ApiExplorer from "./pages/ApiExplorer";
-import Roadmap from "./pages/Roadmap";
-import Booking from "./pages/Booking";
-import Cases from "./pages/Cases";
-import Channels from "./pages/Channels";
+
+/* code-split: each page loads as its own chunk on first visit */
+const Login = lazy(() => import("./pages/Login"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Patients = lazy(() => import("./pages/Patients"));
+const PatientProfile = lazy(() => import("./pages/PatientProfile"));
+const Appointments = lazy(() => import("./pages/Appointments"));
+const Messages = lazy(() => import("./pages/Messages"));
+const Prescriptions = lazy(() => import("./pages/Prescriptions"));
+const Admin = lazy(() => import("./pages/Admin"));
+const AuditPage = lazy(() => import("./pages/Admin").then((m) => ({ default: m.AuditPage })));
+const Architecture = lazy(() => import("./pages/Architecture"));
+const Frameworks = lazy(() => import("./pages/Frameworks"));
+const ApiExplorer = lazy(() => import("./pages/ApiExplorer"));
+const Roadmap = lazy(() => import("./pages/Roadmap"));
+const Booking = lazy(() => import("./pages/Booking"));
+const Cases = lazy(() => import("./pages/Cases"));
+const Channels = lazy(() => import("./pages/Channels"));
+
+function PageLoader() {
+  return (
+    <div className="anim-fade flex min-h-[50vh] flex-col items-center justify-center gap-3">
+      <span className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-pine-900 text-pine-300 shadow-xl shadow-pine-900/20">
+        <IcPulse size={28} />
+        <span className="absolute -bottom-1 -end-1 h-3.5 w-3.5 rounded-full border-2 border-mist bg-pine-500 pulse-dot" />
+      </span>
+      <p className="text-xs font-bold text-ink/45">جارٍ تحميل القسم…</p>
+    </div>
+  );
+}
 
 const ACCESS: Record<Role, Page[]> = {
   doctor: ["dashboard", "patients", "patient", "appointments", "messages", "channels", "cases", "prescriptions", "audit", "architecture", "frameworks", "api", "roadmap"],
@@ -64,7 +79,7 @@ function Shell() {
   }, [user?.id]);
 
   if (booting) return <BootSplash />;
-  if (!user) return <Login />;
+  if (!user) return <Suspense fallback={<BootSplash />}><Login /></Suspense>;
 
   const allowed = ACCESS[user.role];
   const r: Route = allowed.includes(route.page) ? route : { page: "dashboard" };
@@ -92,7 +107,7 @@ function Shell() {
 
   return (
     <Layout route={r} nav={setRoute}>
-      {page}
+      <Suspense fallback={<PageLoader />}>{page}</Suspense>
     </Layout>
   );
 }

@@ -12,6 +12,9 @@ import { VitalsModule } from "./vitals/vitals.module";
 import { HealthModule } from "./health";
 import { BranchesModule } from "./branches/branches.module";
 import { AiModule } from "./ai/ai.module";
+import { CasesModule } from "./cases/cases.module";
+import { ChannelsModule } from "./channels/channels.module";
+import { HealthStatesModule } from "./healthstates/healthstates.module";
 import { InsightsModule } from "./insights/insights.module";
 
 @Module({
@@ -31,6 +34,9 @@ import { InsightsModule } from "./insights/insights.module";
     HealthModule,
     BranchesModule,
     AiModule,
+    CasesModule,
+    ChannelsModule,
+    HealthStatesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

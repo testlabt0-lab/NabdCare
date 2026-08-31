@@ -51,6 +51,13 @@ DATABASE_URL=postgresql://USER:PASS@ep-xxx.region.aws.neon.tech/nabd?sslmode=req
 | **notifications** | `GET /notifications` · `PATCH /notifications/read` |
 | **admin** | `GET /admin/users` · `PATCH /admin/users/:id/active` · `POST /admin/users/:id/reset-password` · `GET/PATCH /admin/settings` · `GET /admin/export` |
 | **audit** | `GET /audit?severity=&q=` · `GET /audit/verify` (فحص سلسلة التجزئة) |
+| **vitals** | `GET /vitals?patientId=` · `POST /vitals` (تقييم سريري + إشعار عند قراءة خطرة) |
+| **health states** | `GET /health-states?patientId=` · `POST /patients/:id/health` (تنبيه الفريق عند تدهور/حرج) |
+| **cases** | `GET/POST /cases` · `PATCH /cases/:id/status` · `PATCH /cases/:id/assign` |
+| **channels** | `GET/POST /channels` · `POST /channels/:id/toggle` · `GET/POST /channels/:id/messages` + بث `channel:new` |
+| **branches** | `GET /branches` · `GET /branches/stats` · `POST /branches` · `PATCH /branches/:id/active` |
+| **AI** | `POST /ai/patients/:id/insight` (ملخص سريري) · `POST /ai/report/weekly?branchId=` (تقرير تشغيلي) |
+| **FHIR** | `GET /patients/:id/fhir` — حزمة R4 (Patient/Condition/Observation/MedicationRequest/Encounter) |
 
 ## الأمان المُنفَّذ فعليًا في الكود
 

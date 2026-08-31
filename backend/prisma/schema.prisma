@@ -87,9 +87,6 @@ model User {
   audits        AuditLog[]
   notifications Notification[]
 
-  // branches served (doctors/admins); empty = all branches
-  branchIds String[]
-
   createdAt DateTime @default(now())
 
   @@index([role, active])
@@ -282,6 +279,71 @@ model Branch {
   color     String   @default("#14654c")
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
+}
+
+/* ================= clinical collaboration ================= */
+
+model HealthState {
+  id        String   @id @default(cuid())
+  patientId String
+  status    String // stable | improving | deteriorating | critical
+  label     String
+  note      String?
+  byUserId  String
+  at        DateTime @default(now())
+
+  @@index([patientId, at])
+}
+
+model Channel {
+  id        String           @id @default(cuid())
+  name      String           @unique
+  purpose   String
+  color     String           @default("#14654c")
+  createdBy String
+  open      Boolean          @default(false) // patients may self-join open channels
+  createdAt DateTime         @default(now())
+  members   ChannelMember[]
+  messages  ChannelMessage[]
+}
+
+model ChannelMember {
+  channelId  String
+  channel    Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  userId     String
+  lastReadAt DateTime @default(now())
+  joinedAt   DateTime @default(now())
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+model ChannelMessage {
+  id        String   @id @default(cuid())
+  channelId String
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  senderId  String
+  text      String
+  at        DateTime @default(now())
+
+  @@index([channelId, at])
+}
+
+model MedicalCase {
+  id         String    @id @default(cuid())
+  patientId  String
+  title      String
+  summary    String
+  priority   String // routine | urgent | critical
+  status     String   @default("open") // open | in-progress | resolved
+  doctorId   String?
+  createdBy  String
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  resolvedAt DateTime?
+
+  @@index([status, priority])
+  @@index([patientId])
 }
 
 model VitalReading {

@@ -7,5 +7,6 @@ import { AuditService, PrismaService } from "../common";
   imports: [AuthModule], // JwtService for socket handshake verification
   controllers: [ConversationsController],
   providers: [MessagingService, MessagesGateway, PrismaService, AuditService],
+  exports: [MessagesGateway],
 })
 export class MessagingModule {}

@@ -206,11 +206,51 @@ async function main() {
   const b2 = await prisma.branch.upsert({ where: { name: "جدة — فرع الحمراء" }, update: {}, create: { name: "جدة — فرع الحمراء", city: "جدة", manager: "سمير حداد", phone: "0126789012", color: "#2f7fa3" } });
   const b3 = await prisma.branch.upsert({ where: { name: "الدمام — فرع الشاطئ" }, update: {}, create: { name: "الدمام — فرع الشاطئ", city: "الدمام", manager: "رنا القصاب", phone: "0138901234", color: "#b3652e" } });
 
-  await prisma.patient.update({ where: { id: p1.id },  { branchId: b1.id } });
+  await prisma.patient.update({ where: { id: p1.id }, data: { branchId: b1.id } });
   await prisma.patient.update({ where: { id: p2.id }, data: { branchId: b2.id } });
   await prisma.patient.update({ where: { id: p3.id }, data: { branchId: b1.id } });
   await prisma.user.update({ where: { id: doc1.id }, data: { branchIds: [b1.id, b2.id] } });
-  await prisma.user.update({ where: { id: doc2.id }, data: { branchIds: [b1.id, b3.id] } });
+  // ---------- health states · channels · cases (idempotent guard) ----------
+  if ((await prisma.channel.count()) === 0) {
+    const mkState = (patientId: string, status: string, label: string, daysAgo: number, note?: string) =>
+      prisma.healthState.create({ data: { patientId, status, label, note, byUserId: doc1.id, at: day(-daysAgo) } });
+    await mkState(p1.id, "critical", "ضغط مرتفع غير منضبط", 13, "بدء تعديل الجرعة ومراقبة يومية");
+    await mkState(p1.id, "deteriorating", "استجابة جزئية للعلاج", 9);
+    await mkState(p1.id, "improving", "انخفاض تدريجي للقراءات", 5, "الالتزام ممتاز");
+    await mkState(p1.id, "stable", "ضغط منضبط على أملوديبين 5 ملغ", 1, "الهدف أقل من 130/85");
+    await mkState(p2.id, "deteriorating", "سكر صيامي فوق الهدف", 12, "مراجعة جرعة الغليكلازيد");
+    await mkState(p2.id, "stable", "قريب من الهدف — HbA1c مطلوب", 0);
+
+    const ch1 = await prisma.channel.create({
+      data: {
+        name: "فريق القلب", purpose: "تنسيق حالات القصور التاجي والضغط ومراجعة التخطيطات",
+        color: "#14654c", createdBy: doc1.id,
+        members: { create: [{ userId: doc1.id }, { userId: doc2.id }] },
+      },
+    });
+    const ch2 = await prisma.channel.create({
+      data: {
+        name: "التثقيف الصحي", purpose: "نصائح موثوقة: ضغط، سكري، ربو الأطفال، تغذية",
+        color: "#dfa32f", createdBy: admin.id, open: true,
+        members: { create: [{ userId: admin.id }, { userId: patUser.id }] },
+      },
+    });
+    await prisma.channelMessage.createMany({
+      data: [
+        { channelId: ch1.id, senderId: doc1.id, text: "القحطاني مستقر على الخطة الحالية — لا حاجة لقسطرة في الوقت الراهن." },
+        { channelId: ch1.id, senderId: doc2.id, text: "مطلوب رأيكم في مريض السكري مع تنميل الأطراف — أرفعت التخطيط." },
+        { channelId: ch2.id, senderId: admin.id, text: "ورشة تغذية مرضى السكري — الخميس ٥ مساءً، التسجيل من الاستقبال." },
+      ],
+    });
+
+    await prisma.medicalCase.createMany({
+      data: [
+        { patientId: p1.id, title: "ضبط ضغط الدم", summary: "رفع أملوديبين إلى 5 ملغ مع قياسات منزلية يومية، وإعادة تقييم بعد 4 أسابيع.", priority: "urgent", status: "in-progress", doctorId: doc1.id, createdBy: doc1.id },
+        { patientId: p2.id, title: "اعتلال أعصاب سكري", summary: "تنميل ليلي متزايد — بدء جابابنتين تدريجيًا + إحالة طب العيون.", priority: "critical", status: "open", doctorId: doc2.id, createdBy: doc2.id },
+        { patientId: p2.id, title: "ضبط السكري — HbA1c", summary: "الوصول إلى 7.1 بعد تعديل الجرعة — سحب هيموغلوبين سكري جديد لتأكيد الاتجاه.", priority: "routine", status: "open", doctorId: doc2.id, createdBy: doc2.id },
+      ],
+    });
+  }
 
   // ---------- settings ----------
   await prisma.setting.upsert({
