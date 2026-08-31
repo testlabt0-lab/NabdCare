@@ -136,6 +136,26 @@ async function main() {
     ],
   });
 
+  // ---------- branches (multi-location) ----------
+  const b1 = await prisma.branch.upsert({
+    where: { name: "الرياض — المقر الرئيسي" }, update: {},
+    create: { name: "الرياض — المقر الرئيسي", city: "الرياض", manager: "ليلى الحسن", phone: "0114567890", color: "#14654c" },
+  });
+  const b2 = await prisma.branch.upsert({
+    where: { name: "جدة — فرع الحمراء" }, update: {},
+    create: { name: "جدة — فرع الحمراء", city: "جدة", manager: "سمير حداد", phone: "0126789012", color: "#2f7fa3" },
+  });
+  await prisma.branch.upsert({
+    where: { name: "الدمام — فرع الشاطئ" }, update: {},
+    create: { name: "الدمام — فرع الشاطئ", city: "الدمام", manager: "هدى السالم", phone: "0138765432", color: "#b3652e" },
+  });
+  // assign patients by city, mirror demo data
+  const cityBranch: Record<string, string> = { الرياض: b1.id, جدة: b2.id };
+  const allPatients = await prisma.patient.findMany();
+  for (const p of allPatients) {
+    await prisma.patient.update({ where: { id: p.id }, data: { branchId: cityBranch[p.city] ?? b1.id } });
+  }
+
   // ---------- drug safety knowledge base ----------
   const DRUGS: Array<[string, string, string?]> = [
     ["أملوديبين", "Amlodipine"], ["أتورفاستاتين", "Atorvastatin"], ["أسبرين", "Aspirin", "أسبرين"],

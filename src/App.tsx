@@ -18,11 +18,13 @@ import Frameworks from "./pages/Frameworks";
 import ApiExplorer from "./pages/ApiExplorer";
 import Roadmap from "./pages/Roadmap";
 import Booking from "./pages/Booking";
+import Cases from "./pages/Cases";
+import Channels from "./pages/Channels";
 
 const ACCESS: Record<Role, Page[]> = {
-  doctor: ["dashboard", "patients", "patient", "appointments", "messages", "prescriptions", "audit", "architecture", "frameworks", "api", "roadmap"],
-  patient: ["dashboard", "appointments", "booking", "messages", "prescriptions", "profile", "patient", "architecture", "frameworks", "api", "roadmap"],
-  admin: ["dashboard", "patients", "patient", "appointments", "prescriptions", "admin", "audit", "architecture", "frameworks", "api", "roadmap"],
+  doctor: ["dashboard", "patients", "patient", "appointments", "messages", "channels", "cases", "prescriptions", "audit", "architecture", "frameworks", "api", "roadmap"],
+  patient: ["dashboard", "appointments", "booking", "messages", "channels", "prescriptions", "profile", "patient", "architecture", "frameworks", "api", "roadmap"],
+  admin: ["dashboard", "patients", "patient", "appointments", "channels", "cases", "prescriptions", "admin", "audit", "architecture", "frameworks", "api", "roadmap"],
 };
 
 function BootSplash() {
@@ -74,6 +76,8 @@ function Shell() {
       case "appointments": return <Appointments param={r.param} nav={setRoute} />;
       case "booking": return <Booking nav={setRoute} />;
       case "messages": return <Messages param={r.param} nav={setRoute} />;
+      case "channels": return <Channels />;
+      case "cases": return <Cases nav={setRoute} />;
       case "prescriptions": return <Prescriptions />;
       case "admin": return <Admin />;
       case "audit": return <AuditPage />;

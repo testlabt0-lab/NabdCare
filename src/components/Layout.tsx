@@ -11,7 +11,7 @@ import {
 import { Avatar, PName, useToast } from "./ui";
 import ConnectionPanel from "./ConnectionPanel";
 
-export type Page = "dashboard" | "patients" | "patient" | "appointments" | "booking" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
+export type Page = "dashboard" | "patients" | "patient" | "appointments" | "booking" | "messages" | "channels" | "cases" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
 export interface Route { page: Page; param?: string }
 
 interface NavItem { key: Page; label: string; icon: (p: { size?: number }) => ReactNode; roles: Role[]; badge?: number }
@@ -22,6 +22,8 @@ const NAV: Omit<NavItem, "badge">[] = [
   { key: "appointments", label: "المواعيد", icon: (p) => <IcCalendar {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "booking", label: "احجز موعدك", icon: (p) => <IcCalendarPlus {...p} />, roles: ["patient"] },
   { key: "messages", label: "الرسائل", icon: (p) => <IcChat {...p} />, roles: ["doctor", "patient"] },
+  { key: "channels", label: "القنوات", icon: (p) => <IcUsers {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "cases", label: "الحالات السريرية", icon: (p) => <IcStetho {...p} />, roles: ["doctor", "admin"] },
   { key: "prescriptions", label: "الوصفات", icon: (p) => <IcPill {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "profile", label: "ملفي الصحي", icon: (p) => <IcUser {...p} />, roles: ["patient"] },
   { key: "admin", label: "الإدارة والأمان", icon: (p) => <IcDb {...p} />, roles: ["admin"] },
@@ -143,6 +145,7 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
   const pageTitle: Record<Page, string> = {
     dashboard: "لوحة التحكم", patients: "سجل المرضى", patient: "ملف المريض", appointments: role === "patient" ? "مواعيدي" : "جدول المواعيد",
     messages: "المراسلة الآمنة", prescriptions: "الوصفات الطبية", admin: "الإدارة والأمان", audit: "السجل الأمني", profile: "ملفي الصحي",
+    channels: "قنوات الفريق", cases: "الحالات السريرية",
     booking: "احجز موعدك",
     architecture: "البنية والتقنية",
     frameworks: "نزال الإطارات",

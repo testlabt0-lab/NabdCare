@@ -18,6 +18,20 @@ enum Role {
   PATIENT
 }
 
+model Branch {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  city      String
+  manager   String
+  phone     String
+  color     String    @default("#14654c")
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+
+  patients     Patient[]
+  appointments Appointment[]
+}
+
 enum Gender {
   MALE
   FEMALE
@@ -73,6 +87,9 @@ model User {
   audits        AuditLog[]
   notifications Notification[]
 
+  // branches served (doctors/admins); empty = all branches
+  branchIds String[]
+
   createdAt DateTime @default(now())
 
   @@index([role, active])
@@ -107,6 +124,7 @@ model Patient {
   allergies           String[]
   notes               String?
   branchId            String?
+  branch              Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   appointments Appointment[]
   records      MedicalRecord[]
@@ -130,6 +148,7 @@ model Appointment {
   status    ApptStatus @default(PENDING)
   notes     String?
   branchId  String?
+  branch    Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

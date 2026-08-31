@@ -10,6 +10,8 @@ import { MessagingModule } from "./messaging/messaging.module";
 import { AdminModule } from "./admin/admin.module";
 import { VitalsModule } from "./vitals/vitals.module";
 import { HealthModule } from "./health";
+import { BranchesModule } from "./branches/branches.module";
+import { AiModule } from "./ai/ai.module";
 import { InsightsModule } from "./insights/insights.module";
 
 @Module({
@@ -27,6 +29,8 @@ import { InsightsModule } from "./insights/insights.module";
     VitalsModule,
     AdminModule,
     HealthModule,
+    BranchesModule,
+    AiModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
