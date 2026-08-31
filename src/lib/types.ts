@@ -149,6 +149,7 @@ export interface AppNotification {
   text: string;
   at: string;
   read: boolean;
+  action?: { type: "appt"; appointmentId: string };
 }
 
 export interface Settings {

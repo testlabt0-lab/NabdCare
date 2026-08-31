@@ -4,7 +4,7 @@ import * as api from "../lib/api";
 import type { Appointment, AuditEntry, MedicalRecord, Patient, Prescription, VitalsLog } from "../lib/types";
 import { APPT_STATUS_META, type ApptStatus } from "../lib/types";
 import { addDaysISO, cx, fmtClock, fmtDate, greeting, todayISO, timeAgo, ageOf } from "../lib/utils";
-import { Avatar, Btn, Empty, PName, Reveal, StatusBadge, Tag, useCountUp } from "../components/ui";
+import { Avatar, Btn, Empty, PName, Reveal, StatusBadge, Tag, useCountUp, useToast } from "../components/ui";
 import {
   IcCalendar, IcChat, IcCheck, IcClock, IcFile, IcHeartPulse, IcPill, IcPulse,
   IcTrend, IcUserPlus, IcUsers, IcX, IcStetho, IcAlert, IcDb, IcShieldCheck, IcTemp, IcGauge,
@@ -388,10 +388,100 @@ function AdminView({ nav, patients, appts, rxs, audits, staff, reload }: {
   );
 }
 
+/* ================= countdown ring ================= */
+
+function useNow(intervalMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
+
+function fmtLeft(ms: number): string {
+  if (ms <= 0) return "الآن";
+  const mins = Math.floor(ms / 60000);
+  const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
+  const parts: string[] = [];
+  if (d > 0) parts.push(`${d} يوم`);
+  if (h > 0) parts.push(`${h} س`);
+  if (d === 0) parts.push(`${m} د`);
+  return parts.join(" و");
+}
+
 /* ================= patient ================= */
 
-function PatientView({ nav, patients, appts, rxs, recs }: {
-  nav: (r: Route) => void; patients: Patient[]; appts: Appointment[]; rxs: Prescription[]; recs: MedicalRecord[];
+function PatientNextCard({ next, daysTo, nav, onChanged }: {
+  next: Appointment; daysTo: number | null; nav: (r: Route) => void; onChanged: () => void;
+}) {
+  const { push } = useToast();
+  const now = useNow(15_000);
+  const target = new Date(`${next.date}T${next.time}:00`).getTime();
+  const left = target - now;
+  const hot = left > 0 && left <= 2 * 3600_000;
+  /* ring: fraction of the final 24h elapsed */
+  const frac = left <= 0 ? 1 : Math.min(1, Math.max(0.02, 1 - left / (24 * 3600_000)));
+  const C = 2 * Math.PI * 44;
+  const isToday = daysTo === 0;
+  const canEnter = isToday && (next.status === "confirmed" || next.status === "in-progress");
+
+  const act = async (status: "confirmed" | "cancelled", msg: string) => {
+    try {
+      await api.setApptStatus(next.id, status);
+      push("success", msg);
+      onChanged();
+    } catch {
+      push("error", "تعذّر التحديث");
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center gap-3 p-7 text-center">
+      <div className={cx("relative", hot && "anim-float")}>
+        <svg viewBox="0 0 100 100" className="h-32 w-32 -rotate-90">
+          <circle cx="50" cy="50" r="44" fill="none" stroke="#e3ece6" strokeWidth="7" />
+          <circle cx="50" cy="50" r="44" fill="none" stroke={hot ? "#e05b45" : "#177a5b"} strokeWidth="7" strokeLinecap="round"
+            strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: "stroke-dashoffset 1s ease, stroke .4s" }} />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className={cx("h-2 w-2 rounded-full", hot ? "bg-clay-500 pulse-dot" : "bg-pine-500 pulse-dot")} />
+          <p className={cx("num font-display mt-1 text-xl font-extrabold leading-6", hot ? "text-clay-600" : "text-pine-700")}>
+            {left <= 0 ? "حان الموعد" : fmtLeft(left)}
+          </p>
+          <p className="text-[9px] font-bold text-ink/40">{left <= 0 ? "توجّه للعيادة" : "متبقية"}</p>
+        </div>
+      </div>
+      <div>
+        <p className="font-display text-4xl font-extrabold text-pine-800 num">{daysTo === 0 ? "اليوم" : daysTo === 1 ? "غدًا" : `بعد ${daysTo} أيام`}</p>
+        <p className="mt-1 text-sm font-semibold text-ink/75">{fmtDate(next.date)} — الساعة <b className="num" dir="ltr">{next.time}</b></p>
+        <p className="mt-0.5 text-xs text-ink/45">{next.type} · {next.notes ?? "احضر قبل الموعد بعشر دقائق"}</p>
+      </div>
+      <StatusBadge status={next.status} />
+      <div className="mt-1 flex flex-wrap justify-center gap-2">
+        {canEnter && (
+          <Btn variant="dark" className="bg-pine-800" onClick={() => nav({ page: "appointments", param: `video:${next.id}` })}>
+            <IcHeartPulse size={15} /> ادخل الاستشارة
+          </Btn>
+        )}
+        {next.status === "pending" && (
+          <Btn onClick={() => void act("confirmed", "أكّدت حضورك — بانتظار تأكيد العيادة")}>
+            <IcCheck size={15} /> تأكيد الحضور
+          </Btn>
+        )}
+        {(next.status === "confirmed" || next.status === "pending") && (
+          <Btn variant="ghost" className="text-clay-600 hover:bg-clay-50" onClick={() => void act("cancelled", "أُلغي الموعد")}>
+            <IcX size={15} /> إلغاء الموعد
+          </Btn>
+        )}
+      </div>
+      {hot && <p className="anim-fade flex items-center gap-1.5 rounded-full bg-clay-50 px-3 py-1.5 text-[11px] font-bold text-clay-600"><IcAlert size={13} /> تذكير نشط: موعدك خلال أقل من ساعتين</p>}
+    </div>
+  );
+}
+
+function PatientView({ nav, patients, appts, rxs, recs, reload }: {
+  nav: (r: Route) => void; patients: Patient[]; appts: Appointment[]; rxs: Prescription[]; recs: MedicalRecord[]; reload: () => void;
 }) {
   const { user } = useAuth();
   const me = patients.find((p) => p.userId === user!.id);
@@ -427,13 +517,7 @@ function PatientView({ nav, patients, appts, rxs, recs }: {
               <h3 className="font-display text-base font-bold">موعدك القادم</h3>
             </div>
             {next ? (
-              <div className="flex flex-col items-center gap-2 p-8 text-center">
-                <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-pine-100 text-pine-600 anim-float"><IcCalendar size={30} /></span>
-                <p className="font-display mt-2 text-5xl font-extrabold text-pine-700 num">{daysTo === 0 ? "اليوم" : daysTo === 1 ? "غدًا" : `بعد ${daysTo} أيام`}</p>
-                <p className="text-sm font-semibold text-ink/75">{fmtDate(next.date)} — الساعة <b className="num">{next.time}</b></p>
-                <p className="text-xs text-ink/45">{next.type} · {next.notes ?? "احضر قبل الموعد بعشر دقائق"}</p>
-                <div className="mt-3"><StatusBadge status={next.status} /></div>
-              </div>
+              <PatientNextCard next={next} daysTo={daysTo} nav={nav} onChanged={reload} />
             ) : (
               <Empty icon={<IcCalendar size={26} />} title="لا مواعيد قادمة" hint="اختر طبيبك وفترة مناسبة من الفترات المتاحة الآن"
                 action={<Btn onClick={() => nav({ page: "booking" })}><IcCalendar size={16} /> احجز موعدك</Btn>} />

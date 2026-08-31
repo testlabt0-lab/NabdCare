@@ -82,8 +82,8 @@ function auditPush(db: DB, userId: string, userName: string, action: string, det
   if (db.audit.length > 400) db.audit.length = 400;
 }
 
-function notifyPush(db: DB, userId: string, kind: AppNotification["kind"], text: string) {
-  db.notifications.unshift({ id: uid("n"), userId, kind, text, at: new Date().toISOString(), read: false });
+function notifyPush(db: DB, userId: string, kind: AppNotification["kind"], text: string, action?: AppNotification["action"]) {
+  db.notifications.unshift({ id: uid("n"), userId, kind, text, at: new Date().toISOString(), read: false, action });
 }
 
 /* ================= patients ================= */
@@ -614,17 +614,18 @@ export function sweepReminders(): void {
     const patient = db.patients.find((p) => p.id === a.patientId);
     const doc = db.users.find((x) => x.id === a.doctorId);
     a.reminded = a.reminded ?? {};
+    const act = { type: "appt" as const, appointmentId: a.id };
     if (hrs <= 2 && !a.reminded.h2) {
       a.reminded.h2 = true;
       if (patient?.userId)
-        notifyPush(db, patient.userId, "appointment", `بعد أقل من ساعتين: موعدك ${a.time} مع ${doc?.name ?? "الطبيب"} — ${a.type}`);
-      notifyPush(db, a.doctorId, "appointment", `موعدك القادم بعد أقل من ساعتين: ${patient?.name ?? "مريض"} — ${a.time} (${a.type})`);
+        notifyPush(db, patient.userId, "appointment", `بعد أقل من ساعتين: موعدك ${a.time} مع ${doc?.name ?? "الطبيب"} — ${a.type}`, act);
+      notifyPush(db, a.doctorId, "appointment", `موعدك القادم بعد أقل من ساعتين: ${patient?.name ?? "مريض"} — ${a.time} (${a.type})`, act);
       changed = true;
     } else if (hrs <= 24 && !a.reminded.h24) {
       a.reminded.h24 = true;
       if (patient?.userId)
-        notifyPush(db, patient.userId, "appointment", `تذكير: موعدك ${a.date} الساعة ${a.time} مع ${doc?.name ?? "الطبيب"} — ${a.type}`);
-      notifyPush(db, a.doctorId, "appointment", `تذكير بجدولك: ${patient?.name ?? "مريض"} — ${a.date} ${a.time} (${a.type})`);
+        notifyPush(db, patient.userId, "appointment", `تذكير: موعدك ${a.date} الساعة ${a.time} مع ${doc?.name ?? "الطبيب"} — ${a.type}`, act);
+      notifyPush(db, a.doctorId, "appointment", `تذكير بجدولك: ${patient?.name ?? "مريض"} — ${a.date} ${a.time} (${a.type})`, act);
       changed = true;
     }
   }

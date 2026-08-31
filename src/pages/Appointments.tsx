@@ -174,15 +174,27 @@ export default function Appointments({ param, nav }: { param?: string; nav: (r: 
       .catch(() => setAppts([]));
   }, []);
 
+  const [videoReq, setVideoReq] = useState<string | null>(null);
+
   useEffect(() => {
     if (!param) return;
     if (param.startsWith("new")) {
       const preset = param.split(":")[1];
       setBooking({ open: true, presetPatient: preset });
+    } else if (param.startsWith("video:")) {
+      setVideoReq(param.split(":")[1]);
     } else if (/^\d{4}-\d{2}-\d{2}$/.test(param)) {
       setWeekAnchor(weekStart(new Date(param + "T12:00:00")).toISOString().slice(0, 10));
     }
   }, [param]);
+
+  /* open the telehealth room once the schedule is loaded */
+  useEffect(() => {
+    if (!videoReq || !appts) return;
+    const a = appts.find((x) => x.id === videoReq);
+    if (a) setVideo(a);
+    setVideoReq(null);
+  }, [videoReq, appts]);
 
   const reload = () => api.listAppointments().then(setAppts).catch(() => {});
 

@@ -4,10 +4,10 @@ import * as api from "../lib/api";
 import type { AppNotification, Patient, Role } from "../lib/types";
 import { cx, timeAgo, weekStart, isoDate } from "../lib/utils";
 import {
-  IcBell, IcCalendar, IcCalendarPlus, IcChat, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
+  IcBell, IcCalendar, IcCalendarPlus, IcChat, IcCheck, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
   IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
 } from "./icons";
-import { Avatar, PName } from "./ui";
+import { Avatar, PName, useToast } from "./ui";
 import ConnectionPanel from "./ConnectionPanel";
 
 export type Page = "dashboard" | "patients" | "patient" | "appointments" | "booking" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
@@ -33,6 +33,7 @@ const NAV: Omit<NavItem, "badge">[] = [
 
 export function Layout({ route, nav, children }: { route: Route; nav: (r: Route) => void; children: ReactNode }) {
   const { user, logout, privacy, togglePrivacy } = useAuth();
+  const { push } = useToast();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifs, setNotifs] = useState<AppNotification[]>([]);
@@ -253,9 +254,35 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
                       ) : notifs.slice(0, 12).map((n) => (
                         <div key={n.id} className={cx("flex gap-3 border-b border-line/60 px-4 py-3 last:border-0", !n.read && "bg-pine-50/50")}>
                           <span className={cx("mt-1 h-2 w-2 shrink-0 rounded-full", n.read ? "bg-ink/15" : n.kind === "message" ? "bg-sea-500" : n.kind === "rx" ? "bg-honey-500" : "bg-pine-500")} />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <p className={cx("text-xs leading-5", n.read ? "text-ink/55" : "font-semibold text-ink")}>{n.text}</p>
                             <p className="mt-0.5 text-[10px] text-ink/35 num">{timeAgo(n.at)}</p>
+                            {n.action?.type === "appt" && (
+                              <div className="mt-2 flex gap-1.5">
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      await api.setApptStatus(n.action!.appointmentId, "confirmed");
+                                      setNotifs((old) => old.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+                                      push("success", "أكّدت حضور الموعد");
+                                    } catch { push("error", "تعذّر التأكيد"); }
+                                  }}
+                                  className="flex items-center gap-1 rounded-md bg-pine-600 px-2.5 py-1 text-[10px] font-bold text-white transition hover:bg-pine-700">
+                                  <IcCheck size={11} /> تأكيد الحضور
+                                </button>
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      await api.setApptStatus(n.action!.appointmentId, "cancelled");
+                                      setNotifs((old) => old.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+                                      push("success", "أُلغي الموعد");
+                                    } catch { push("error", "تعذّر الإلغاء"); }
+                                  }}
+                                  className="flex items-center gap-1 rounded-md bg-clay-50 px-2.5 py-1 text-[10px] font-bold text-clay-600 transition hover:bg-clay-500 hover:text-white">
+                                  <IcX size={11} /> اعتذار
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
                       ))}
