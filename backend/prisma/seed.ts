@@ -112,6 +112,30 @@ async function main() {
   });
   void conv;
 
+  // ---------- vitals readings (self-reported, last two weeks) ----------
+  const vdt = (daysAgo: number, h: number) => {
+    const x = new Date();
+    x.setDate(x.getDate() - daysAgo);
+    x.setHours(h, 0, 0, 0);
+    return x;
+  };
+  await prisma.vitalReading.createMany({
+    data: [
+      { patientId: p1.id, bpSys: 152, bpDia: 96, hr: 84, weight: 71, recordedAt: vdt(13, 8), flagged: true, alertText: "ضغط مرتفع 152/96 — فوق النطاق الآمن" },
+      { patientId: p1.id, bpSys: 146, bpDia: 92, hr: 78, weight: 70.5, recordedAt: vdt(11, 8) },
+      { patientId: p1.id, bpSys: 141, bpDia: 89, hr: 79, weight: 70, recordedAt: vdt(9, 8) },
+      { patientId: p1.id, bpSys: 135, bpDia: 86, hr: 77, weight: 69.5, recordedAt: vdt(5, 8) },
+      { patientId: p1.id, bpSys: 131, bpDia: 84, hr: 72, weight: 69, recordedAt: vdt(3, 8) },
+      { patientId: p1.id, bpSys: 127, bpDia: 82, hr: 72, weight: 68.5, recordedAt: vdt(0, 8) },
+      { patientId: p2.id, bpSys: 134, bpDia: 86, hr: 70, weight: 91, glucose: 214, recordedAt: vdt(12, 7), flagged: true, alertText: "سكر 214 — مرتفع جدًا" },
+      { patientId: p2.id, bpSys: 130, bpDia: 84, hr: 69, weight: 90, glucose: 168, recordedAt: vdt(8, 7) },
+      { patientId: p2.id, bpSys: 129, bpDia: 83, hr: 70, weight: 89.5, glucose: 149, recordedAt: vdt(4, 7) },
+      { patientId: p2.id, bpSys: 127, bpDia: 82, hr: 69, weight: 89, glucose: 138, recordedAt: vdt(0, 7) },
+      { patientId: p3.id, bpSys: 128, bpDia: 80, hr: 64, weight: 82, recordedAt: vdt(4, 9) },
+      { patientId: p3.id, bpSys: 127, bpDia: 80, hr: 65, weight: 81.5, recordedAt: vdt(0, 9) },
+    ],
+  });
+
   // ---------- drug safety knowledge base ----------
   const DRUGS: Array<[string, string, string?]> = [
     ["أملوديبين", "Amlodipine"], ["أتورفاستاتين", "Atorvastatin"], ["أسبرين", "Aspirin", "أسبرين"],

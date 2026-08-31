@@ -6,10 +6,24 @@ import { APPT_TYPES } from "../lib/types";
 import type { Appointment, DayAvailability, SlotInfo } from "../lib/types";
 import { addDaysISO, cx, fmtDate, todayISO } from "../lib/utils";
 import { Avatar, Btn, PName, Reveal, Tag, useToast } from "../components/ui";
-import { IcAlert, IcCalendar, IcCheck, IcCheckCircle, IcChevE, IcChevS, IcClock, IcHeartPulse, IcPulse, IcStetho } from "../components/icons";
+import { IcAlert, IcCalendar, IcCheck, IcCheckCircle, IcChevD, IcChevE, IcChevS, IcClock, IcHeartPulse, IcPulse, IcStetho } from "../components/icons";
 
 const dayShort = (iso: string) =>
   new Intl.DateTimeFormat("ar-u-nu-latn", { weekday: "short" }).format(new Date(iso + "T12:00:00"));
+
+/* symptom triage knowledge — rule-based urgency + specialty routing */
+const SYMPTOMS = [
+  { k: "chest", l: "ألم أو ضغط في الصدر", w: 3, spec: "أمراض القلب" },
+  { k: "breath", l: "ضيق تنفس", w: 3, spec: "أمراض القلب" },
+  { k: "dizzy", l: "دوخة أو إغماء", w: 2, spec: "أمراض القلب" },
+  { k: "fever", l: "حمّى مرتفعة", w: 2, spec: "الباطنة العامة" },
+  { k: "head", l: "صداع شديد", w: 2, spec: "الباطنة العامة" },
+  { k: "abd", l: "ألم بطني", w: 2, spec: "الباطنة العامة" },
+  { k: "child", l: "أعراض عند طفل", w: 2, spec: "طب الأطفال" },
+  { k: "cough", l: "سعال مستمر", w: 1, spec: "الباطنة العامة" },
+  { k: "rash", l: "طفح جلدي", w: 1, spec: "طب الأسرة" },
+  { k: "fatigue", l: "إرهاق عام", w: 1, spec: "طب الأسرة" },
+] as const;
 
 /* ================= slot chip ================= */
 
@@ -60,6 +74,31 @@ export default function Booking({ nav }: { nav: (r: { page: "appointments" }) =>
   const [selfId, setSelfId] = useState<string | null>(null);
   const [noFile, setNoFile] = useState(false);
   const [clock, setClock] = useState(() => new Date());
+  const [sx, setSx] = useState<string[]>([]);
+  const [triageOpen, setTriageOpen] = useState(false);
+
+  /* live triage: urgency level + recommended specialty */
+  const triage = useMemo(() => {
+    const sel = SYMPTOMS.filter((s) => sx.includes(s.k));
+    if (sel.length === 0) return null;
+    const score = sel.reduce((a, s) => a + s.w, 0);
+    const top = [...sel].sort((a, b) => b.w - a.w)[0];
+    const level =
+      score >= 6
+        ? { label: "زيارة عاجلة", cls: "border-clay-500/30 bg-clay-50 text-clay-700", hint: "إن اشتد الألم أو ضاق التنفس فتوجّه للطوارئ فورًا — لا تنتظر موعدًا." }
+        : score >= 3
+        ? { label: "خلال 48 ساعة", cls: "border-honey-500/40 bg-honey-50 text-honey-700", hint: "احجز أقرب فترة متاحة لدى التخصص الموصى به." }
+        : { label: "روتينية هذا الأسبوع", cls: "border-pine-200 bg-pine-50 text-pine-700", hint: "اختر أي فترة تناسب جدولك." };
+    return { level, spec: top.spec, score };
+  }, [sx]);
+
+  const applyTriage = () => {
+    if (!triage) return;
+    const doc = doctors.find((d) => d.specialty === triage.spec);
+    if (doc) setDoctorId(doc.id);
+    setType(triage.score >= 3 ? "كشف أول مرة" : "متابعة دورية");
+    push("success", `طُبّقت التوصية: ${triage.spec}`);
+  };
 
   const t = todayISO();
 
@@ -227,6 +266,51 @@ export default function Booking({ nav }: { nav: (r: { page: "appointments" }) =>
               })}
             </div>
           </div>
+        </div>
+      </Reveal>
+
+      {/* symptom triage */}
+      <Reveal delay={40}>
+        <div className="card overflow-hidden">
+          <button onClick={() => setTriageOpen((v) => !v)}
+            className="flex w-full items-center gap-3 px-5 py-3.5 text-start transition hover:bg-pine-50/40">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sea-50 text-sea-700"><IcHeartPulse size={18} /></span>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-sm font-bold text-ink">لا تعرف أي موعد تحتاج؟ افرز أعراضك</h3>
+              <p className="text-[11px] text-ink/45">إرشاد فوري لدرجة الإلحاح والتخصص المناسب — {sx.length > 0 ? `${sx.length} عرض محدد` : "اختياري"}</p>
+            </div>
+            <IcChevD size={16} className={cx("shrink-0 text-ink/35 transition-transform duration-200", triageOpen && "rotate-180 text-pine-600")} />
+          </button>
+          {triageOpen && (
+            <div className="anim-fade border-t border-line px-5 py-4">
+              <div className="flex flex-wrap gap-2">
+                {SYMPTOMS.map((s) => {
+                  const on = sx.includes(s.k);
+                  return (
+                    <button key={s.k} onClick={() => setSx((a) => (on ? a.filter((x) => x !== s.k) : [...a, s.k]))}
+                      className={cx("rounded-full border px-3.5 py-2 text-xs font-bold transition-all duration-150",
+                        on ? "anim-pop border-pine-600 bg-pine-600 text-white shadow-md shadow-pine-600/20"
+                          : "border-line bg-white text-ink/60 hover:-translate-y-0.5 hover:border-pine-300 hover:text-pine-700")}>
+                      {s.l}
+                    </button>
+                  );
+                })}
+              </div>
+              {triage && (
+                <div className={cx("anim-scale mt-4 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3.5", triage.level.cls)}>
+                  <span className="flex items-center gap-2 text-sm font-bold">
+                    <IcAlert size={17} /> درجة الإلحاح: {triage.level.label}
+                  </span>
+                  <span className="hidden h-4 w-px bg-current opacity-25 sm:block" />
+                  <p className="min-w-0 flex-1 text-xs leading-5">{triage.level.hint} <b>التخصص المقترح: {triage.spec}</b></p>
+                  <div className="flex gap-2">
+                    <Btn variant="ghost" className="px-3 py-1.5 text-[11px]" onClick={() => setSx([])}>مسح</Btn>
+                    <Btn variant="dark" className="px-3 py-1.5 text-[11px]" onClick={applyTriage}><IcCheck size={13} /> تطبيق التوصية</Btn>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </Reveal>
 

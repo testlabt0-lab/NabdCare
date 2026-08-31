@@ -139,6 +139,67 @@ export class AppointmentsService {
     });
     return updated;
   }
+
+  /* ---------- live availability (self-booking portal) ---------- */
+
+  private static ALL_TIMES = (() => {
+    const out: string[] = [];
+    for (let h = 8; h < 20; h++) {
+      out.push(`${String(h).padStart(2, "0")}:00`);
+      out.push(`${String(h).padStart(2, "0")}:30`);
+    }
+    return out; // 08:00 → 19:30
+  })();
+
+  /** Per-slot state for a doctor's day: open / booked / past / break / closed */
+  async slots(doctorId: string, date: string) {
+    const d = new Date(date + "T12:00:00");
+    const friday = d.getDay() === 5; // clinic holiday
+    const now = new Date();
+    const isToday =
+      d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+
+    const booked = await this.prisma.appointment.findMany({
+      where: { doctorId, date: new Date(date), status: { not: ApptStatus.CANCELLED } },
+      select: { time: true },
+    });
+    const taken = new Set(booked.map((b) => b.time));
+
+    return AppointmentsService.ALL_TIMES.map((time) => {
+      let status: "open" | "booked" | "past" | "break" | "closed" = "open";
+      const [h, m] = time.split(":").map(Number);
+      if (time === "13:00") status = "break";
+      else if (friday) status = "closed";
+      else if (isToday) {
+        const slotAt = new Date(d);
+        slotAt.setHours(h, m, 0, 0);
+        if (slotAt.getTime() <= now.getTime()) status = "past";
+        else if (taken.has(time)) status = "booked";
+      } else if (taken.has(time)) status = "booked";
+      return { time, status };
+    });
+  }
+
+  /** N-day strip: open count + earliest open slot per day */
+  async availability(doctorId: string, days: number) {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const out: Array<{ date: string; closed: boolean; total: number; open: number; firstOpen: string | null }> = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date();
+      d.setDate(d.getDate() + i);
+      const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const daySlots = await this.slots(doctorId, iso);
+      const open = daySlots.filter((s) => s.status === "open");
+      out.push({
+        date: iso,
+        closed: d.getDay() === 5,
+        total: daySlots.length,
+        open: open.length,
+        firstOpen: open[0]?.time ?? null,
+      });
+    }
+    return out;
+  }
 }
 
 /* ================= controller ================= */
@@ -152,6 +213,17 @@ export class AppointmentsController {
   @Get()
   list(@CurrentUser() user: JwtPayload) {
     return this.service.list(user);
+  }
+
+  /* must precede any :id route */
+  @Get("slots")
+  slots(@Query("doctorId") doctorId: string, @Query("date") date: string) {
+    return this.service.slots(doctorId, date);
+  }
+
+  @Get("availability")
+  availability(@Query("doctorId") doctorId: string, @Query("days") days?: string) {
+    return this.service.availability(doctorId, Math.min(Math.max(Number(days) || 10, 1), 30));
   }
 
   @Post()

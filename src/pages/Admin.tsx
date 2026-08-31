@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
-import type { AuditEntry, Settings, User } from "../lib/types";
-import { cx, download, timeAgo } from "../lib/utils";
+import type { Appointment, AuditEntry, Patient, Settings, User } from "../lib/types";
+import { cx, download, timeAgo, todayISO, addDaysISO, fmtDateShort } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, Reveal, SkeletonRows, Tag, Toggle, useToast } from "../components/ui";
-import { IcAlert, IcCheckCircle, IcDb, IcDownload, IcInfo, IcRefresh, IcSearch, IcShield, IcShieldCheck, IcUsers } from "../components/icons";
+import VitalsChart from "../components/VitalsChart";
+import { IcAlert, IcCalendar, IcCheckCircle, IcDb, IcDownload, IcInfo, IcRefresh, IcSearch, IcShield, IcShieldCheck, IcTrend, IcUsers } from "../components/icons";
 
 /* ================= audit page ================= */
 
@@ -75,15 +76,151 @@ export function AuditPage() {
   );
 }
 
+/* ================= operational insights ================= */
+
+function InsightsTab({ appts, patients }: { appts: Appointment[]; patients: Patient[] }) {
+  const t = todayISO();
+  const live = appts.filter((a) => a.status !== "cancelled");
+  const completed = appts.filter((a) => a.status === "completed");
+  const cancelled = appts.filter((a) => a.status === "cancelled");
+  const cancelRate = appts.length ? Math.round((cancelled.length / appts.length) * 100) : 0;
+  const newPatients = patients.filter((p) => p.createdAt.slice(0, 10) >= addDaysISO(-30)).length;
+  const thisWeek = live.filter((a) => a.date >= addDaysISO(-6) && a.date <= t).length;
+
+  /* completed visits per week — last 8 weeks */
+  const weekly = Array.from({ length: 8 }, (_, i) => {
+    const start = addDaysISO(-(7 * (8 - i)));
+    const end = addDaysISO(-(7 * (8 - i)) + 6);
+    return {
+      label: fmtDateShort(start),
+      value: completed.filter((a) => a.date >= start && a.date <= end).length,
+    };
+  });
+
+  /* busiest hours (08→19) */
+  const hours = Array.from({ length: 12 }, (_, i) => {
+    const h = String(8 + i).padStart(2, "0");
+    return { h, n: live.filter((a) => a.time.startsWith(h)).length };
+  });
+  const maxHour = Math.max(1, ...hours.map((x) => x.n));
+
+  /* status mix donut */
+  const mix = ([
+    ["completed", "مكتملة", "#9db8ab"],
+    ["confirmed", "مؤكدة", "#177a5b"],
+    ["in-progress", "قيد الكشف", "#2f7fa3"],
+    ["pending", "بانتظار التأكيد", "#dfa32f"],
+    ["cancelled", "ملغاة", "#e05b45"],
+  ] as const).map(([s, l, c]) => ({ s, l, c, n: appts.filter((a) => a.status === s).length }));
+  const totalMix = Math.max(1, mix.reduce((x, m) => x + m.n, 0));
+  let acc = 0;
+  const grad = mix
+    .filter((m) => m.n > 0)
+    .map((m) => {
+      const from = (acc / totalMix) * 100;
+      acc += m.n;
+      const to = (acc / totalMix) * 100;
+      return `${m.c} ${from}% ${to}%`;
+    })
+    .join(", ");
+
+  const KPI = ({ icon, l, v, sub, tone }: { icon: React.ReactNode; l: string; v: number; sub: string; tone?: string }) => (
+    <div className="card group p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <div className="flex items-center justify-between">
+        <span className={cx("flex h-10 w-10 items-center justify-center rounded-xl transition-transform group-hover:scale-110", tone ?? "bg-pine-100 text-pine-700")}>{icon}</span>
+        <span className="num font-display text-3xl font-bold text-ink">{v}</span>
+      </div>
+      <p className="mt-3 text-sm font-bold text-ink">{l}</p>
+      <p className="text-[11px] text-ink/45">{sub}</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <Reveal>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KPI icon={<IcCalendar size={19} />} l="زيارات هذا الأسبوع" v={thisWeek} sub="مؤكدة وقيد الكشف ومكتملة" />
+          <KPI icon={<IcCheckCircle size={19} />} l="زيارات مكتملة" v={completed.length} sub="منذ بدء التشغيل" tone="bg-sea-50 text-sea-700" />
+          <KPI icon={<IcAlert size={19} />} l="نسبة الإلغاء" v={cancelRate} sub={`${cancelled.length} موعدًا ملغيًا`} tone="bg-clay-50 text-clay-600" />
+          <KPI icon={<IcUsers size={19} />} l="مرضى جدد (30 يومًا)" v={newPatients} sub="نمو قاعدة الملفات" tone="bg-honey-50 text-honey-700" />
+        </div>
+      </Reveal>
+
+      <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+        <Reveal delay={80}>
+          <div className="card p-5">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="font-display flex items-center gap-2 text-base font-bold"><IcTrend size={18} className="text-pine-600" /> الزيارات المكتملة أسبوعيًا</h3>
+              <Tag tone="pine">آخر ٨ أسابيع</Tag>
+            </div>
+            <VitalsChart
+              labels={weekly.map((w) => w.label)}
+              unit="زيارة"
+              series={[{ key: "v", label: "زيارات", color: "#177a5b", values: weekly.map((w) => w.value) }]}
+              height={210}
+            />
+          </div>
+        </Reveal>
+
+        <Reveal delay={140}>
+          <div className="card p-5">
+            <h3 className="font-display mb-4 text-base font-bold">توزيع حالات المواعيد</h3>
+            <div className="flex items-center gap-6">
+              <div className="relative h-36 w-36 shrink-0 rounded-full transition-transform duration-300 hover:scale-105" style={{ background: `conic-gradient(${grad})` }}>
+                <div className="absolute inset-4 flex flex-col items-center justify-center rounded-full bg-white">
+                  <span className="num font-display text-2xl font-bold text-ink">{appts.length}</span>
+                  <span className="text-[10px] font-bold text-ink/45">موعدًا</span>
+                </div>
+              </div>
+              <div className="flex-1 space-y-2">
+                {mix.map((m) => (
+                  <div key={m.s} className="flex items-center gap-2 text-xs">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: m.c }} />
+                    <span className="flex-1 font-semibold text-ink/65">{m.l}</span>
+                    <span className="num font-bold text-ink">{m.n}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Reveal>
+      </div>
+
+      <Reveal delay={200}>
+        <div className="card p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="font-display text-base font-bold">أكثر ساعات اليوم ازدحامًا</h3>
+            <p className="text-[11px] text-ink/45">عدد المواعيد غير الملغاة لكل ساعة</p>
+          </div>
+          <div className="flex h-32 items-end gap-2">
+            {hours.map((x, i) => (
+              <div key={x.h} className="group flex flex-1 flex-col items-center gap-1.5">
+                <span className="num text-[10px] font-bold text-ink/0 transition group-hover:text-pine-700">{x.n}</span>
+                <div
+                  className={cx("anim-grow-bar w-full rounded-t-md transition-colors", x.n === maxHour && x.n > 0 ? "bg-clay-500" : "bg-pine-500/80 group-hover:bg-pine-600")}
+                  style={{ height: `${Math.max(6, (x.n / maxHour) * 100)}%`, animationDelay: `${i * 40}ms` }}
+                />
+                <span className="num text-[10px] font-bold text-ink/40" dir="ltr">{x.h}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Reveal>
+    </div>
+  );
+}
+
 /* ================= admin page ================= */
 
 export default function Admin() {
   const { user } = useAuth();
   const { push } = useToast();
-  const [tab, setTab] = useState<"staff" | "security" | "data">("staff");
+  const [tab, setTab] = useState<"staff" | "security" | "data" | "insights">("staff");
   const [users, setUsers] = useState<User[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [stats, setStats] = useState<{ table: string; count: number }[]>([]);
+  const [appts, setAppts] = useState<Appointment[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
   const [busyToggle, setBusyToggle] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -94,6 +231,8 @@ export default function Admin() {
     api.listUsers().then(setUsers).catch(() => setUsers([]));
     api.getSettings().then(setSettings).catch(() => {});
     api.tableStats().then(setStats).catch(() => {});
+    api.listAppointments().then(setAppts).catch(() => {});
+    api.listPatients().then(setPatients).catch(() => {});
   }, []);
 
   const toggleActive = async (u: User, v: boolean) => {
@@ -151,7 +290,7 @@ export default function Admin() {
     <div className="space-y-5">
       <Reveal>
         <div className="flex gap-1.5 rounded-xl border border-line bg-white p-1.5">
-          {([["staff", "الطاقم والحسابات", <IcUsers key="i" size={16} />], ["security", "سياسات الأمان", <IcShield key="i" size={16} />], ["data", "قاعدة البيانات", <IcDb key="i" size={16} />]] as const).map(([k, l, ic]) => (
+          {([["staff", "الطاقم والحسابات", <IcUsers key="i" size={16} />], ["security", "سياسات الأمان", <IcShield key="i" size={16} />], ["data", "قاعدة البيانات", <IcDb key="i" size={16} />], ["insights", "مؤشرات التشغيل", <IcTrend key="i" size={16} />]] as const).map(([k, l, ic]) => (
             <button key={k} onClick={() => setTab(k)}
               className={cx("flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition-all",
                 tab === k ? "bg-pine-900 text-white shadow" : "text-ink/50 hover:bg-mist hover:text-ink")}>
@@ -308,6 +447,10 @@ export default function Admin() {
             </div>
           </Reveal>
         </div>
+      )}
+
+      {tab === "insights" && (
+        <InsightsTab appts={appts} patients={patients} />
       )}
 
       {confirmReset && (

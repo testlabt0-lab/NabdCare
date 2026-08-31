@@ -8,6 +8,7 @@ import { AppointmentsModule } from "./appointments/appointments.module";
 import { ClinicalModule } from "./clinical/clinical.module";
 import { MessagingModule } from "./messaging/messaging.module";
 import { AdminModule } from "./admin/admin.module";
+import { VitalsModule } from "./vitals/vitals.module";
 import { HealthModule } from "./health";
 
 @Module({
@@ -22,7 +23,9 @@ import { HealthModule } from "./health";
     AppointmentsModule,
     ClinicalModule,
     MessagingModule,
+    VitalsModule,
     AdminModule,
+    HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

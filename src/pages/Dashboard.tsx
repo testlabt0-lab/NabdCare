@@ -435,8 +435,8 @@ function PatientView({ nav, patients, appts, rxs, recs }: {
                 <div className="mt-3"><StatusBadge status={next.status} /></div>
               </div>
             ) : (
-              <Empty icon={<IcCalendar size={26} />} title="لا مواعيد قادمة" hint="احجز موعدك القادم الآن ليصلك تذكير"
-                action={<Btn onClick={() => nav({ page: "appointments", param: "new" })}><IcCalendar size={16} /> حجز موعد</Btn>} />
+              <Empty icon={<IcCalendar size={26} />} title="لا مواعيد قادمة" hint="اختر طبيبك وفترة مناسبة من الفترات المتاحة الآن"
+                action={<Btn onClick={() => nav({ page: "booking" })}><IcCalendar size={16} /> احجز موعدك</Btn>} />
             )}
           </div>
         </Reveal>
