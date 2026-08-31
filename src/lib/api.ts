@@ -9,7 +9,7 @@ import * as live from "./live";
 import { resolveMode, activeModeSync } from "./mode";
 
 export { ApiError } from "./sim";
-export type { StaffInfo, ConversationView } from "./sim";
+export type { StaffInfo, ConversationView, ChannelView } from "./sim";
 export type { InteractionResult, InteractionHit, InteractionSeverity } from "./interactions";
 export { DRUG_DB, SEVERITY_META } from "./interactions";
 export { activeModeSync, resolveMode };
@@ -84,3 +84,20 @@ export const passkeyLogin: Api["passkeyLogin"] = (...a) => impl().then((m) => m.
 
 /* ---- FHIR export ---- */
 export const exportFhir: Api["exportFhir"] = (...a) => impl().then((m) => m.exportFhir(...a));
+
+/* ---- health states ---- */
+export const listHealthStates: Api["listHealthStates"] = (...a) => impl().then((m) => m.listHealthStates(...a));
+export const addHealthState: Api["addHealthState"] = (...a) => impl().then((m) => m.addHealthState(...a));
+
+/* ---- channels ---- */
+export const listChannels: Api["listChannels"] = (...a) => impl().then((m) => m.listChannels(...a));
+export const createChannel: Api["createChannel"] = (...a) => impl().then((m) => m.createChannel(...a));
+export const toggleChannelJoin: Api["toggleChannelJoin"] = (...a) => impl().then((m) => m.toggleChannelJoin(...a));
+export const listChannelMessages: Api["listChannelMessages"] = (...a) => impl().then((m) => m.listChannelMessages(...a));
+export const postChannelMessage: Api["postChannelMessage"] = (...a) => impl().then((m) => m.postChannelMessage(...a));
+
+/* ---- clinical cases ---- */
+export const listCases: Api["listCases"] = (...a) => impl().then((m) => m.listCases(...a));
+export const createCase: Api["createCase"] = (...a) => impl().then((m) => m.createCase(...a));
+export const setCaseStatus: Api["setCaseStatus"] = (...a) => impl().then((m) => m.setCaseStatus(...a));
+export const assignCase: Api["assignCase"] = (...a) => impl().then((m) => m.assignCase(...a));

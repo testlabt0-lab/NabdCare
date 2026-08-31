@@ -7,6 +7,7 @@ import type {
   User, Patient, Appointment, ApptStatus, Conversation, Message, Prescription,
   MedicalRecord, AuditEntry, AppNotification, Settings, DB, Session, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
+  HealthState, Channel, ChannelMessage, MedicalCase,
 } from "./types";
 import { addDaysISO, b64url, delay, fromB64url, hash, todayISO, uid } from "./utils";
 import { evaluateInteractions, type InteractionResult } from "./interactions";
@@ -719,6 +720,199 @@ export async function passkeyLogin(): Promise<User> {
   auditPush(db, user.id, user.name, "دخول بمفتاح أمان", "WebAuthn — بدون كلمة مرور", "info");
   persist();
   return user;
+}
+
+/* ================= health states ================= */
+
+export async function listHealthStates(patientId?: string): Promise<HealthState[]> {
+  requireAuth();
+  await delay(260);
+  const db = getDB();
+  return db.healthStates
+    .filter((h) => !patientId || h.patientId === patientId)
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
+
+export async function addHealthState(data: {
+  patientId: string; status: HealthState["status"]; label: string; note?: string;
+}): Promise<HealthState> {
+  const u = requireRole("doctor", "admin");
+  await delay(420);
+  const db = getDB();
+  const p = db.patients.find((x) => x.id === data.patientId);
+  if (!p) throw new ApiError("المريض غير موجود");
+  const hs: HealthState = {
+    id: uid("hs"), patientId: data.patientId, status: data.status, label: data.label,
+    note: data.note, byUserId: u.id, at: new Date().toISOString(),
+  };
+  db.healthStates.unshift(hs);
+  auditPush(db, u.id, u.name, "تحديث الحالة الصحية", `${p.name} — ${data.label}`, data.status === "critical" ? "critical" : data.status === "deteriorating" ? "warning" : "info");
+  if (data.status === "critical" || data.status === "deteriorating") {
+    db.users.filter((x) => x.role === "doctor" && x.id !== u.id).forEach((doc) =>
+      notifyPush(db, doc.id, "system", `تدهور حالة: ${p.name} — ${data.label}`)
+    );
+  }
+  if (p.userId) notifyPush(db, p.userId, "system", `حُدّثت حالتك الصحية: ${data.label}`);
+  persist();
+  return hs;
+}
+
+/* ================= channels ================= */
+
+export interface ChannelView {
+  channel: Channel;
+  members: number;
+  unread: number;
+  joined: boolean;
+  lastMessage?: ChannelMessage;
+  createdByUser?: { id: string; name: string; color: string };
+}
+
+export async function listChannels(): Promise<ChannelView[]> {
+  const u = requireAuth();
+  await delay(280);
+  const db = getDB();
+  return db.channels.map((ch) => {
+    const member = db.channelMembers.find((m) => m.channelId === ch.id && m.userId === u.id);
+    const msgs = db.channelMessages.filter((m) => m.channelId === ch.id);
+    const last = msgs[msgs.length - 1];
+    const creator = db.users.find((x) => x.id === ch.createdBy);
+    return {
+      channel: ch,
+      members: db.channelMembers.filter((m) => m.channelId === ch.id).length,
+      unread: member ? msgs.filter((m) => m.senderId !== u.id && m.at > member.lastReadAt).length : 0,
+      joined: !!member,
+      lastMessage: last,
+      createdByUser: creator ? { id: creator.id, name: creator.name, color: creator.color } : undefined,
+    };
+  });
+}
+
+export async function createChannel(data: { name: string; purpose: string; color: string }): Promise<Channel> {
+  const u = requireRole("doctor", "admin");
+  await delay(420);
+  const db = getDB();
+  if (db.channels.some((c) => c.name.trim() === data.name.trim())) throw new ApiError("توجد قناة بهذا الاسم بالفعل");
+  const ch: Channel = {
+    id: uid("ch"), name: data.name.trim(), purpose: data.purpose.trim(), color: data.color,
+    createdBy: u.id, open: false, createdAt: new Date().toISOString().slice(0, 10),
+  };
+  db.channels.unshift(ch);
+  db.channelMembers.push({ channelId: ch.id, userId: u.id, lastReadAt: new Date().toISOString(), joinedAt: new Date().toISOString().slice(0, 10) });
+  auditPush(db, u.id, u.name, "إنشاء قناة", ch.name, "info");
+  persist();
+  return ch;
+}
+
+export async function toggleChannelJoin(channelId: string): Promise<void> {
+  const u = requireAuth();
+  await delay(300);
+  const db = getDB();
+  const ch = db.channels.find((c) => c.id === channelId);
+  if (!ch) throw new ApiError("القناة غير موجودة");
+  const idx = db.channelMembers.findIndex((m) => m.channelId === channelId && m.userId === u.id);
+  if (idx >= 0) {
+    if (ch.createdBy === u.id) throw new ApiError("لا يمكنك مغادرة قناة أنشأتها — انقل ملكيتها أولًا");
+    db.channelMembers.splice(idx, 1);
+  } else {
+    if (u.role === "patient" && !ch.open) throw new ApiError("هذه القناة مخصصة للطاقم الطبي");
+    db.channelMembers.push({ channelId, userId: u.id, lastReadAt: new Date().toISOString(), joinedAt: new Date().toISOString().slice(0, 10) });
+  }
+  persist();
+}
+
+export async function listChannelMessages(channelId: string): Promise<ChannelMessage[]> {
+  const u = requireAuth();
+  await delay(260);
+  const db = getDB();
+  const member = db.channelMembers.find((m) => m.channelId === channelId && m.userId === u.id);
+  if (!member) throw new ApiError("انضم للقناة لقراءة رسائلها");
+  const msgs = db.channelMessages.filter((m) => m.channelId === channelId).sort((a, b) => a.at.localeCompare(b.at));
+  member.lastReadAt = new Date().toISOString();
+  persist();
+  return msgs;
+}
+
+export async function postChannelMessage(channelId: string, text: string): Promise<ChannelMessage> {
+  const u = requireAuth();
+  await delay(320);
+  const db = getDB();
+  const member = db.channelMembers.find((m) => m.channelId === channelId && m.userId === u.id);
+  if (!member) throw new ApiError("انضم للقناة قبل الكتابة");
+  const msg: ChannelMessage = { id: uid("cm"), channelId, senderId: u.id, text: text.trim(), at: new Date().toISOString() };
+  db.channelMessages.push(msg);
+  member.lastReadAt = msg.at;
+  /* notify other members */
+  db.channelMembers.filter((m) => m.channelId === channelId && m.userId !== u.id).forEach((m) =>
+    notifyPush(db, m.userId, "message", `رسالة في «${db.channels.find((c) => c.id === channelId)?.name}»: ${text.slice(0, 40)}${text.length > 40 ? "…" : ""}`)
+  );
+  persist();
+  return msg;
+}
+
+/* ================= clinical cases ================= */
+
+export async function listCases(): Promise<MedicalCase[]> {
+  const u = requireAuth();
+  await delay(300);
+  const db = getDB();
+  let list = db.cases;
+  if (u.role === "patient") {
+    const mine = db.patients.find((p) => p.userId === u.id)?.id;
+    list = list.filter((c) => c.patientId === mine);
+  }
+  const rank = { critical: 0, urgent: 1, routine: 2 } as const;
+  return [...list].sort((a, b) => rank[a.priority] - rank[b.priority] || b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function createCase(data: {
+  patientId: string; title: string; summary: string; priority: MedicalCase["priority"]; doctorId?: string;
+}): Promise<MedicalCase> {
+  const u = requireRole("doctor", "admin");
+  await delay(450);
+  const db = getDB();
+  const p = db.patients.find((x) => x.id === data.patientId);
+  if (!p) throw new ApiError("المريض غير موجود");
+  const now = new Date().toISOString();
+  const c: MedicalCase = {
+    id: uid("cs"), patientId: data.patientId, title: data.title.trim(), summary: data.summary.trim(),
+    priority: data.priority, status: "open", doctorId: data.doctorId, createdBy: u.id,
+    createdAt: now, updatedAt: now,
+  };
+  db.cases.unshift(c);
+  auditPush(db, u.id, u.name, "فتح حالة سريرية", `${p.name} — ${c.title}`, data.priority === "critical" ? "critical" : "info");
+  if (c.doctorId && c.doctorId !== u.id) notifyPush(db, c.doctorId, "system", `كُلّفت بحالة جديدة: ${p.name} — ${c.title}`);
+  persist();
+  return c;
+}
+
+export async function setCaseStatus(id: string, status: MedicalCase["status"]): Promise<void> {
+  const u = requireRole("doctor", "admin");
+  await delay(350);
+  const db = getDB();
+  const c = db.cases.find((x) => x.id === id);
+  if (!c) throw new ApiError("الحالة غير موجودة");
+  c.status = status;
+  c.updatedAt = new Date().toISOString();
+  if (status === "resolved") c.resolvedAt = c.updatedAt;
+  const p = db.patients.find((x) => x.id === c.patientId);
+  auditPush(db, u.id, u.name, `تحديث حالة: ${status === "resolved" ? "إغلاق" : status === "in-progress" ? "بدء متابعة" : "إعادة فتح"}`, `${p?.name ?? ""} — ${c.title}`, "info");
+  if (p?.userId) notifyPush(db, p.userId, "system", status === "resolved" ? `أُغلقت حالتك: ${c.title}` : `تُتابع حالتك: ${c.title}`);
+  persist();
+}
+
+export async function assignCase(id: string, doctorId: string): Promise<void> {
+  const u = requireRole("doctor", "admin");
+  await delay(300);
+  const db = getDB();
+  const c = db.cases.find((x) => x.id === id);
+  if (!c) throw new ApiError("الحالة غير موجودة");
+  c.doctorId = doctorId;
+  c.updatedAt = new Date().toISOString();
+  const doc = db.users.find((x) => x.id === doctorId);
+  auditPush(db, u.id, u.name, "تكليف طبيب بحالة", `${doc?.name ?? ""} — ${c.title}`, "info");
+  notifyPush(db, doctorId, "system", `كُلّفت بحالة: ${c.title}`);
+  persist();
 }
 
 /** Evaluates a drug set against the knowledge base + patient allergies; every flagged check is audited */

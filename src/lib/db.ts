@@ -1,7 +1,10 @@
-import type { DB, User, Patient, Appointment, Conversation, Message, Prescription, MedicalRecord, AuditEntry, AppNotification } from "./types";
+import type {
+  DB, User, Patient, Appointment, Conversation, Message, Prescription, MedicalRecord, AuditEntry,
+  AppNotification, Channel, ChannelMember, ChannelMessage, MedicalCase,
+} from "./types";
 import { addDaysISO, todayISO, uid, hash } from "./utils";
 
-const DB_KEY = "nabd_db_v2";
+const DB_KEY = "nabd_db_v3";
 const SESSION_KEY = "nabd_session_v1";
 
 let cache: DB | null = null;
@@ -258,9 +261,77 @@ function seed(): DB {
     VL("v23", "p4", 0, 9, 127, 80, 65, 81.5),
   ];
 
+  /* ---- health states (clinical trajectory per patient) ---- */
+  const HS = (
+    id: string, patientId: string, status: "stable" | "improving" | "deteriorating" | "critical",
+    label: string, d: number, byUserId: string, note?: string
+  ) => ({ id, patientId, status, label, note, byUserId, at: dt(d, 10, 15) });
+
+  const healthStates = [
+    HS("hs1", "p1", "critical", "ضغط مرتفع غير منضبط", 13, "u_doc1", "بدء تعديل الجرعة ومراقبة يومية"),
+    HS("hs2", "p1", "deteriorating", "استجابة جزئية للعلاج", 9, "u_doc1"),
+    HS("hs3", "p1", "improving", "انخفاض تدريجي للقراءات", 5, "u_doc1", "الالتزام ممتاز — استمرار الخطة"),
+    HS("hs4", "p1", "stable", "ضغط منضبط على أملوديبين 5 ملغ", 1, "u_doc1", "الهدف أقل من 130/85"),
+    HS("hs5", "p2", "deteriorating", "سكر صيامي فوق الهدف", 12, "u_doc3", "مراجعة جرعة الغليكلازيد"),
+    HS("hs6", "p2", "improving", "انحدار السكر بعد تعديل الجرعة", 4, "u_doc3"),
+    HS("hs7", "p2", "stable", "قريب من الهدف — HbA1c مطلوب", 0, "u_doc3", "موعد سحب دم الأسبوع القادم"),
+    HS("hs8", "p4", "stable", "قصور تاجي مستقر", 6, "u_doc1", "بدون أعراض جهدية جديدة"),
+    HS("hs9", "p3", "stable", "ربو مسيطر عليه", 20, "u_doc3"),
+    HS("hs10", "p5", "improving", "انحسار نوبة الكحة", 1, "u_doc2", "إكمال كورس الشراب"),
+    HS("hs11", "p6", "deteriorating", "اعتلال أعصاب سكري — تنميل ليلي", 3, "u_doc3", "إحالة العيون تمت"),
+    HS("hs12", "p9", "stable", "حمل أسبوع 24 — نمو طبيعي", 2, "u_doc2"),
+  ];
+
+  /* ---- team channels ---- */
+  const channels: Channel[] = [
+    { id: "ch1", name: "فريق القلب", purpose: "تنسيق حالات القصور التاجي والضغط ومراجعة التخطيطات", color: "#14654c", createdBy: "u_doc1", open: false, createdAt: daysAgoISO(60) },
+    { id: "ch2", name: "التنسيق العام — الاستقبال", purpose: "تأكيد المواعيد، تجهيز الملفات، وتحويلات اليوم", color: "#2f7fa3", createdBy: "u_admin", open: false, createdAt: daysAgoISO(90) },
+    { id: "ch3", name: "الطوارئ والتحويل", purpose: "بلاغات الحالات الحرجة وطلبات التحويل العاجلة", color: "#e05b45", createdBy: "u_doc1", open: false, createdAt: daysAgoISO(45) },
+    { id: "ch4", name: "التثقيف الصحي", purpose: "نصائح موثوقة: ضغط، سكري، ربو الأطفال، تغذية", color: "#dfa32f", createdBy: "u_admin", open: true, createdAt: daysAgoISO(30) },
+    { id: "ch5", name: "طب الأطفال — فريق سارة", purpose: "تطعيمات، متابعة نمو، ونوبات الربو", color: "#a83c5b", createdBy: "u_doc2", open: false, createdAt: daysAgoISO(25) },
+  ];
+
+  const channelMembers: ChannelMember[] = [
+    { channelId: "ch1", userId: "u_doc1", lastReadAt: hoursAgo(1), joinedAt: daysAgoISO(60) },
+    { channelId: "ch1", userId: "u_doc3", lastReadAt: hoursAgo(4), joinedAt: daysAgoISO(58) },
+    { channelId: "ch1", userId: "u_admin", lastReadAt: hoursAgo(26), joinedAt: daysAgoISO(55) },
+    { channelId: "ch2", userId: "u_admin", lastReadAt: hoursAgo(2), joinedAt: daysAgoISO(90) },
+    { channelId: "ch2", userId: "u_doc1", lastReadAt: hoursAgo(5), joinedAt: daysAgoISO(88) },
+    { channelId: "ch2", userId: "u_doc2", lastReadAt: hoursAgo(8), joinedAt: daysAgoISO(80) },
+    { channelId: "ch3", userId: "u_doc1", lastReadAt: hoursAgo(3), joinedAt: daysAgoISO(45) },
+    { channelId: "ch3", userId: "u_doc2", lastReadAt: hoursAgo(30), joinedAt: daysAgoISO(44) },
+    { channelId: "ch4", userId: "u_admin", lastReadAt: hoursAgo(6), joinedAt: daysAgoISO(30) },
+    { channelId: "ch4", userId: "u_doc2", lastReadAt: hoursAgo(12), joinedAt: daysAgoISO(29) },
+    { channelId: "ch4", userId: "u_pat1", lastReadAt: hoursAgo(20), joinedAt: daysAgoISO(10) },
+    { channelId: "ch5", userId: "u_doc2", lastReadAt: hoursAgo(2), joinedAt: daysAgoISO(25) },
+  ];
+
+  const channelMessages: ChannelMessage[] = [
+    { id: "cm1", channelId: "ch1", senderId: "u_doc1", text: "القحطاني مستقر على الخطة الحالية — لا حاجة لقسطرة في الوقت الراهن.", at: hoursAgo(22) },
+    { id: "cm2", channelId: "ch1", senderId: "u_doc3", text: "مطلوب رأيكم في مريض السكري مع تنميل الأطراف — أرفعت التخطيط.", at: hoursAgo(5) },
+    { id: "cm3", channelId: "ch1", senderId: "u_doc1", text: "سأراجعه بعد عيادة العصر وأضيف توصياتي في الملف.", at: hoursAgo(4) },
+    { id: "cm4", channelId: "ch2", senderId: "u_admin", text: "تذكير: تجهيز ملفات مواعيد الغد قبل 8:30 صباحًا.", at: hoursAgo(9) },
+    { id: "cm5", channelId: "ch2", senderId: "u_admin", text: "ملف الغامدي جاهز مع آخر هيموغلوبين سكري.", at: hoursAgo(2) },
+    { id: "cm6", channelId: "ch3", senderId: "u_doc1", text: "تم تحويل حالة خفقان حادة من الاستقبال — استقرت بعد تخطيط.", at: hoursAgo(28) },
+    { id: "cm7", channelId: "ch4", senderId: "u_doc2", text: "نصيحة اليوم: قياس ضغط الأطفال فوق ٣ سنوات مرة سنويًا على الأقل.", at: hoursAgo(30) },
+    { id: "cm8", channelId: "ch4", senderId: "u_admin", text: "ورشة تغذية مرضى السكري — الخميس ٥ مساءً، التسجيل من الاستقبال.", at: hoursAgo(8) },
+    { id: "cm9", channelId: "ch5", senderId: "u_doc2", text: "نورة العتيبي أكملت كورس الشراب — مراجعة الأحد للتطعيم.", at: hoursAgo(2) },
+  ];
+
+  /* ---- clinical cases ---- */
+  const cases: MedicalCase[] = [
+    { id: "cs1", patientId: "p1", title: "ضبط ضغط الدم", summary: "رفع أملوديبين إلى 5 ملغ مع قياسات منزلية يومية صباحًا ومساءً، وإعادة تقييم بعد 4 أسابيع.", priority: "urgent", status: "in-progress", doctorId: "u_doc1", createdBy: "u_doc1", createdAt: daysAgoISO(13), updatedAt: daysAgoISO(1) },
+    { id: "cs2", patientId: "p6", title: "اعتلال أعصاب سكري", summary: "تنميل ليلي متزايد — بدء جابابنتين تدريجيًا + إحالة طب العيون لفحص الشبكية.", priority: "critical", status: "open", doctorId: "u_doc3", createdBy: "u_doc3", createdAt: daysAgoISO(4), updatedAt: daysAgoISO(1) },
+    { id: "cs3", patientId: "p4", title: "متابعة قصور تاجي", summary: "استقرار سريري على كلوبيدوغريل وأتورفاستاتين — تخطيط كل 6 أشهر وإيقاف التدخين مؤكد.", priority: "routine", status: "in-progress", doctorId: "u_doc1", createdBy: "u_doc1", createdAt: daysAgoISO(21), updatedAt: daysAgoISO(3) },
+    { id: "cs4", patientId: "p5", title: "نوبة ربو متكررة", summary: "ثاني نوبة خلال شهرين — تقييم الحاجة لخطة وقائية (موسع + ستيرويد استنشاقي).", priority: "urgent", status: "open", doctorId: "u_doc2", createdBy: "u_doc2", createdAt: daysAgoISO(2), updatedAt: daysAgoISO(2) },
+    { id: "cs5", patientId: "p2", title: "ضبط السكري — HbA1c", summary: "الوصول إلى 7.1 بعد تعديل الجرعة — سحب هيموغلوبين سكري جديد الأسبوع القادم لتأكيد الاتجاه.", priority: "routine", status: "open", doctorId: "u_doc3", createdBy: "u_doc3", createdAt: daysAgoISO(8), updatedAt: daysAgoISO(1) },
+    { id: "cs6", patientId: "p9", title: "متابعة حمل — الأسبوع 24", summary: "نمو طبيعي وسكري حمل سلبي — مواعيد كل 4 أسابيع حتى الأسبوع 32.", priority: "routine", status: "in-progress", doctorId: "u_doc2", createdBy: "u_doc2", createdAt: daysAgoISO(40), updatedAt: daysAgoISO(6) },
+    { id: "cs7", patientId: "p11", title: "قصور الغدة الدرقية", summary: "TSH ضمن الهدف على 75 ميكروغرام — إغلاق الحالة والمتابعة سنويًا.", priority: "routine", status: "resolved", doctorId: "u_doc3", createdBy: "u_doc3", createdAt: daysAgoISO(60), updatedAt: daysAgoISO(15), resolvedAt: daysAgoISO(15) },
+  ];
+
   return {
     users, patients, appointments, conversations, messages, prescriptions, records, audit, notifications,
     settings: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true },
-    vitalsLogs,
+    vitalsLogs, healthStates, channels, channelMembers, channelMessages, cases,
   };
 }

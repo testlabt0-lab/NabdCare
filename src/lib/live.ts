@@ -11,7 +11,9 @@ import type {
   User, Patient, Appointment, ApptStatus, Message, Prescription,
   MedicalRecord, AuditEntry, AppNotification, Settings, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
+  HealthState, Channel, ChannelMessage, MedicalCase,
 } from "./types";
+import type { ChannelView } from "./sim";
 import type { ConversationView } from "./sim";
 
 /* ================= tokens ================= */
@@ -329,6 +331,61 @@ export async function passkeyLogin(): Promise<User> {
 
 export async function exportFhir(patientId: string): Promise<Record<string, unknown>> {
   return http<Record<string, unknown>>(`/patients/${patientId}/fhir`);
+}
+
+/* ---- health states (real endpoints: GET/POST /patients/:id/health) ---- */
+
+export async function listHealthStates(patientId?: string): Promise<HealthState[]> {
+  const qs = patientId ? `?patientId=${encodeURIComponent(patientId)}` : "";
+  return http<HealthState[]>(`/health-states${qs}`);
+}
+
+export async function addHealthState(data: {
+  patientId: string; status: HealthState["status"]; label: string; note?: string;
+}): Promise<HealthState> {
+  return http<HealthState>(`/patients/${data.patientId}/health`, { method: "POST", body: data });
+}
+
+/* ---- channels (real endpoints under /channels) ---- */
+
+export async function listChannels(): Promise<ChannelView[]> {
+  return http<ChannelView[]>("/channels");
+}
+
+export async function createChannel(data: { name: string; purpose: string; color: string }): Promise<Channel> {
+  return http<Channel>("/channels", { method: "POST", body: data });
+}
+
+export async function toggleChannelJoin(channelId: string): Promise<void> {
+  await http<{ ok: boolean }>(`/channels/${channelId}/toggle`, { method: "POST" });
+}
+
+export async function listChannelMessages(channelId: string): Promise<ChannelMessage[]> {
+  return http<ChannelMessage[]>(`/channels/${channelId}/messages`);
+}
+
+export async function postChannelMessage(channelId: string, text: string): Promise<ChannelMessage> {
+  return http<ChannelMessage>(`/channels/${channelId}/messages`, { method: "POST", body: { text } });
+}
+
+/* ---- clinical cases (real endpoints under /cases) ---- */
+
+export async function listCases(): Promise<MedicalCase[]> {
+  return http<MedicalCase[]>("/cases");
+}
+
+export async function createCase(data: {
+  patientId: string; title: string; summary: string; priority: MedicalCase["priority"]; doctorId?: string;
+}): Promise<MedicalCase> {
+  return http<MedicalCase>("/cases", { method: "POST", body: data });
+}
+
+export async function setCaseStatus(id: string, status: MedicalCase["status"]): Promise<void> {
+  await http<{ ok: boolean }>(`/cases/${id}/status`, { method: "PATCH", body: { status } });
+}
+
+export async function assignCase(id: string, doctorId: string): Promise<void> {
+  await http<{ ok: boolean }>(`/cases/${id}/assign`, { method: "PATCH", body: { doctorId } });
 }
 
 /* ---- drug interactions (real endpoint: GET /interactions/check) ---- */

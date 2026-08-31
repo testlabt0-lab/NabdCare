@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
 import { ApiError, type StaffInfo } from "../lib/api";
-import type { Appointment, MedicalRecord, Patient, Prescription, VitalsLog } from "../lib/types";
+import type { Appointment, HealthState, MedicalRecord, Patient, Prescription, VitalsLog } from "../lib/types";
 import { RECORD_TYPES } from "../lib/types";
 import { ageOf, cx, download, fmtClock, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, StatusBadge, Tag, useToast } from "../components/ui";
 import VitalsChart from "../components/VitalsChart";
-import { IcAlert, IcCalendar, IcChat, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPrinter, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcUser, IcX } from "../components/icons";
+import { IcAlert, IcCalendar, IcChat, IcCheck, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPrinter, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcUser, IcX } from "../components/icons";
 
 /* ================= printable medical report ================= */
 
@@ -167,7 +167,7 @@ import { SEVERITY_META, type InteractionResult } from "../lib/api";
 import type { Route } from "../components/Layout";
 import { PatientForm, type PatientDraft } from "./Patients";
 
-type Tab = "overview" | "vitals" | "records" | "rx" | "appts";
+type Tab = "overview" | "health" | "vitals" | "records" | "rx" | "appts";
 
 /* ================= sparkline ================= */
 
@@ -514,6 +514,140 @@ function VitalsTab({ patient, vitals, isSelf, onAdded }: {
   );
 }
 
+/* ================= health states tab ================= */
+
+const HS_META: Record<HealthState["status"], { label: string; color: string; bg: string; arrow: string; desc: string }> = {
+  stable: { label: "مستقرة", color: "#14654c", bg: "#eff8f2", arrow: "→", desc: "الحالة تحت السيطرة على الخطة الحالية" },
+  improving: { label: "في تحسّن", color: "#177a5b", bg: "#ddf0e5", arrow: "↗", desc: "استجابة إيجابية للعلاج — استمرار الخطة" },
+  deteriorating: { label: "في تدهور", color: "#dfa32f", bg: "#faf0d9", arrow: "↘", desc: "تتطلب مراجعة الخطة العلاجية قريبًا" },
+  critical: { label: "حرجة", color: "#e05b45", bg: "#fdeee9", arrow: "!", desc: "متابعة لصيقة وإشعار عاجل للفريق" },
+};
+
+function HealthTab({ patient, states, canEdit, onChanged }: {
+  patient: Patient; states: HealthState[]; canEdit: boolean; onChanged: () => void;
+}) {
+  const { push } = useToast();
+  const [form, setForm] = useState(false);
+  const [f, setF] = useState({ status: "stable" as HealthState["status"], label: "", note: "" });
+  const [busy, setBusy] = useState(false);
+  const current = states[0];
+  const meta = current ? HS_META[current.status] : null;
+
+  /* trajectory: did it get better or worse across the timeline? */
+  const score = { critical: 0, deteriorating: 1, stable: 2, improving: 3 } as const;
+  const trend = states.length >= 2 ? score[states[0].status] - score[states[states.length - 1].status] : 0;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!f.label.trim()) { push("error", "أدخل وصف الحالة"); return; }
+    setBusy(true);
+    try {
+      await api.addHealthState({ patientId: patient.id, status: f.status, label: f.label.trim(), note: f.note.trim() || undefined });
+      push("success", f.status === "critical" ? "سُجّلت حالة حرجة وأُشعر الفريق" : "حُدّثت الحالة الصحية");
+      setForm(false); setF({ status: "stable", label: "", note: "" });
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[1fr_1.2fr]">
+      {/* current state hero */}
+      <Reveal>
+        <div className="card h-fit overflow-hidden">
+          <div className="pattern-cross p-6" style={{ background: meta ? meta.bg : undefined }}>
+            <div className="flex items-center gap-5">
+              <span className="anim-float flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-white text-3xl font-bold shadow-md" style={{ color: meta?.color }}>
+                {meta?.arrow ?? "؟"}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold text-ink/45">الحالة الراهنة</p>
+                <h3 className="font-display text-2xl font-extrabold leading-8" style={{ color: meta?.color ?? "#13251e" }}>
+                  {meta?.label ?? "غير مقيّمة"}
+                </h3>
+                {current && <p className="truncate text-xs font-semibold text-ink/70">{current.label}</p>}
+                {current && <p className="mt-1 text-[10px] text-ink/45 num">آخر تحديث {timeAgo(current.at)}</p>}
+              </div>
+            </div>
+            {meta && (
+              <p className="mt-4 rounded-xl bg-white/70 px-4 py-2.5 text-[11px] font-semibold leading-5 text-ink/65 backdrop-blur">
+                {meta.desc}
+                {trend > 0 && <span className="ms-1 font-bold text-pine-600">— الاتجاه العام يتحسّن</span>}
+                {trend < 0 && <span className="ms-1 font-bold text-clay-600">— الاتجاه العام يتراجع</span>}
+              </p>
+            )}
+          </div>
+          {canEdit && (
+            <div className="p-4">
+              {!form ? (
+                <Btn variant="dark" className="w-full justify-center" onClick={() => setForm(true)}><IcPlus size={15} /> تسجيل تحديث للحالة</Btn>
+              ) : (
+                <form onSubmit={submit} className="anim-fade space-y-3 rounded-xl border border-line bg-mist/50 p-4">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(["improving", "stable", "deteriorating", "critical"] as const).map((s) => (
+                      <button type="button" key={s} onClick={() => setF({ ...f, status: s })}
+                        className={cx("rounded-lg border py-2 text-[10px] font-bold transition-all",
+                          f.status === s ? "shadow-sm" : "border-line bg-white text-ink/45 hover:border-pine-200")}
+                        style={f.status === s ? { background: HS_META[s].bg, color: HS_META[s].color, borderColor: HS_META[s].color } : undefined}>
+                        {HS_META[s].arrow} {HS_META[s].label}
+                      </button>
+                    ))}
+                  </div>
+                  <input className="field" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="وصف الحالة — مثال: ضغط منضبط على العلاج" />
+                  <input className="field" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="ملاحظة (اختياري)" />
+                  <div className="flex justify-end gap-2">
+                    <Btn type="button" variant="ghost" onClick={() => setForm(false)}>إلغاء</Btn>
+                    <Btn type="submit" loading={busy}><IcCheck size={14} /> حفظ</Btn>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      </Reveal>
+
+      {/* trajectory timeline */}
+      <Reveal delay={80}>
+        <div className="card overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+            <h3 className="font-display text-sm font-bold text-ink">مسار الحالة عبر الزمن</h3>
+            <Tag tone="mist"><span className="num">{states.length}</span> تحديث</Tag>
+          </div>
+          {states.length === 0 ? (
+            <Empty icon={<IcPulse size={24} />} title="لا تحديثات بعد" hint={canEdit ? "سجّل أول تقييم سريري للحالة" : "يحدّث الطبيب الحالة بعد كل تقييم"} />
+          ) : (
+            <div className="p-5">
+              <div className="relative ms-3 space-y-5 border-s-2 border-line ps-6">
+                {states.map((s, i) => {
+                  const m = HS_META[s.status];
+                  return (
+                    <div key={s.id} className="anim-fade relative" style={{ animationDelay: `${i * 70}ms` }}>
+                      <span className="absolute -start-[31px] top-1 flex h-4 w-4 items-center justify-center rounded-full border-[3px] border-white shadow"
+                        style={{ background: m.color }}>
+                        {i === 0 && <span className="h-full w-full animate-ping rounded-full opacity-30" style={{ background: m.color }} />}
+                      </span>
+                      <div className={cx("rounded-xl border p-4 transition hover:shadow-md", i === 0 ? "border-pine-200 bg-pine-50/50 shadow-sm" : "border-line bg-white")}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Tag tone={s.status === "critical" ? "clay" : s.status === "deteriorating" ? "honey" : "pine"}>{m.arrow} {m.label}</Tag>
+                          {i === 0 && <Tag tone="sea">الحالي</Tag>}
+                          <span className="num ms-auto text-[10px] text-ink/40">{timeAgo(s.at)}</span>
+                        </div>
+                        <p className="mt-1.5 text-sm font-bold text-ink">{s.label}</p>
+                        {s.note && <p className="mt-0.5 text-[11px] leading-5 text-ink/55">{s.note}</p>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </Reveal>
+    </div>
+  );
+}
+
 /* ================= page ================= */
 
 export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route) => void }) {
@@ -525,6 +659,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [staff, setStaff] = useState<StaffInfo[]>([]);
   const [vitals, setVitals] = useState<VitalsLog[]>([]);
+  const [health, setHealth] = useState<HealthState[]>([]);
   const [tab, setTab] = useState<Tab>("overview");
   const [editing, setEditing] = useState(false);
   const [addingRecord, setAddingRecord] = useState(false);
@@ -538,12 +673,12 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
 
   const reload = () => {
     setLoading(true);
-    Promise.all([api.listPatients(), api.listRecords(id), api.listPrescriptions(), api.listAppointments(), api.listStaff(), api.listVitals(id)])
-      .then(([ps, rs, rx, ap, st, vt]) => {
+    Promise.all([api.listPatients(), api.listRecords(id), api.listPrescriptions(), api.listAppointments(), api.listStaff(), api.listVitals(id), api.listHealthStates(id)])
+      .then(([ps, rs, rx, ap, st, vt, hs]) => {
         setPatient(ps.find((p) => p.id === id) ?? null);
         setRecords(rs); setRxs(rx.filter((r) => r.patientId === id));
         setAppts(ap.filter((a) => a.patientId === id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)));
-        setStaff(st); setVitals(vt); setLoading(false);
+        setStaff(st); setVitals(vt); setHealth(hs); setLoading(false);
       })
       .catch(() => setLoading(false));
   };
@@ -561,6 +696,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
 
   const TABS: { key: Tab; label: string; count: number }[] = [
     { key: "overview", label: "نظرة عامة", count: 0 },
+    { key: "health", label: "الحالة الصحية", count: health.length },
     { key: "vitals", label: "قياساتي", count: vitals.length },
     { key: "records", label: "السجلات الطبية", count: records.length },
     { key: "rx", label: "الوصفات", count: rxs.length },

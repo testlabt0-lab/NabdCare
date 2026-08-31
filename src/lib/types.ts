@@ -159,6 +159,66 @@ export interface Settings {
   autoLock: boolean;
 }
 
+/* ================= health states (الأحوال الصحية) ================= */
+
+export type HealthStatus = "stable" | "improving" | "deteriorating" | "critical";
+
+export interface HealthState {
+  id: string;
+  patientId: string;
+  status: HealthStatus;
+  label: string; // short clinical label, e.g. "ضغط منضبط على العلاج"
+  note?: string;
+  byUserId: string; // clinician who recorded it
+  at: string; // ISO datetime
+}
+
+/* ================= channels (قنوات الفريق) ================= */
+
+export interface Channel {
+  id: string;
+  name: string;
+  purpose: string;
+  color: string;
+  createdBy: string;
+  open: boolean; // patients may self-join open channels
+  createdAt: string;
+}
+
+export interface ChannelMember {
+  channelId: string;
+  userId: string;
+  lastReadAt: string;
+  joinedAt: string;
+}
+
+export interface ChannelMessage {
+  id: string;
+  channelId: string;
+  senderId: string;
+  text: string;
+  at: string;
+}
+
+/* ================= clinical cases (الحالات) ================= */
+
+export type CasePriority = "routine" | "urgent" | "critical";
+export type CaseStatus = "open" | "in-progress" | "resolved";
+
+export interface MedicalCase {
+  id: string;
+  patientId: string;
+  title: string;
+  summary: string;
+  priority: CasePriority;
+  status: CaseStatus;
+  doctorId?: string; // assigned doctor
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+}
+
 export interface DB {
   users: User[];
   patients: Patient[];
@@ -171,6 +231,11 @@ export interface DB {
   notifications: AppNotification[];
   settings: Settings;
   vitalsLogs: VitalsLog[];
+  healthStates: HealthState[];
+  channels: Channel[];
+  channelMembers: ChannelMember[];
+  channelMessages: ChannelMessage[];
+  cases: MedicalCase[];
 }
 
 export interface Session {
