@@ -1,5 +1,16 @@
 export type Role = "doctor" | "patient" | "admin";
 
+export interface Branch {
+  id: string;
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+  color: string;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -30,6 +41,7 @@ export interface Patient {
   chronic: string[];
   allergies: string[];
   notes?: string;
+  branchId?: string;
   createdAt: string;
 }
 
@@ -44,6 +56,7 @@ export interface Appointment {
   type: string;
   status: ApptStatus;
   notes?: string;
+  branchId?: string;
   createdAt: string;
   reminded?: { h24?: boolean; h2?: boolean };
 }
