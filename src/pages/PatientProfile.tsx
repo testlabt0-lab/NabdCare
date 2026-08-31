@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
-import { ApiError, type StaffInfo } from "../lib/api";
+import { ApiError, type PatientInsight, type StaffInfo } from "../lib/api";
 import type { Appointment, HealthState, MedicalRecord, Patient, Prescription, VitalsLog } from "../lib/types";
 import { RECORD_TYPES } from "../lib/types";
 import { ageOf, cx, download, fmtClock, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, StatusBadge, Tag, useToast } from "../components/ui";
 import VitalsChart from "../components/VitalsChart";
-import { IcAlert, IcCalendar, IcChat, IcCheck, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPrinter, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcUser, IcX } from "../components/icons";
+import { IcAlert, IcCalendar, IcChat, IcCheck, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPrinter, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcSparkle, IcUser, IcX } from "../components/icons";
 
 /* ================= printable medical report ================= */
 
@@ -167,7 +167,7 @@ import { SEVERITY_META, type InteractionResult } from "../lib/api";
 import type { Route } from "../components/Layout";
 import { PatientForm, type PatientDraft } from "./Patients";
 
-type Tab = "overview" | "health" | "vitals" | "records" | "rx" | "appts";
+type Tab = "overview" | "health" | "ai" | "vitals" | "records" | "rx" | "appts";
 
 /* ================= sparkline ================= */
 
@@ -273,6 +273,155 @@ function SafetyCard({ patient, rxs }: { patient: Patient; rxs: Prescription[] })
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/* ================= clinical AI view ================= */
+
+const RISK_META = {
+  high: { label: "عالٍ", cls: "border-clay-500/30 bg-clay-50 text-clay-700" },
+  medium: { label: "متوسط", cls: "border-honey-500/40 bg-honey-50 text-honey-700" },
+  low: { label: "منخفض", cls: "border-sea-500/30 bg-sea-50 text-sea-700" },
+} as const;
+
+function AIView({ patientId }: { patientId: string }) {
+  const [insight, setInsight] = useState<PatientInsight | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [shown, setShown] = useState(0);
+
+  const gen = () => {
+    setBusy(true); setInsight(null); setShown(0);
+    api.generatePatientInsight(patientId)
+      .then((r) => { setInsight(r); setBusy(false); })
+      .catch(() => setBusy(false));
+  };
+  useEffect(gen, [patientId]);
+
+  /* staggered paragraph reveal — feels like the engine is writing */
+  useEffect(() => {
+    if (!insight || shown >= insight.paragraphs.length) return;
+    const t = window.setTimeout(() => setShown((s) => s + 1), 430);
+    return () => window.clearTimeout(t);
+  }, [insight, shown]);
+
+  const score = insight?.careScore ?? 0;
+  const C = 2 * Math.PI * 40;
+  const scoreColor = score >= 75 ? "#177a5b" : score >= 50 ? "#dfa32f" : "#e05b45";
+
+  return (
+    <div className="space-y-5">
+      <div className="card pattern-cross overflow-hidden">
+        <div className="flex flex-wrap items-center gap-4 p-6">
+          <span className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-pine-900 text-pine-300">
+            <IcSparkle size={26} className={busy ? "animate-pulse" : ""} />
+            <span className="absolute -bottom-1 -end-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-honey-400 pulse-dot" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-lg font-bold text-ink">الملخص السريري الذكي</h3>
+            <p className="text-[11px] text-ink/50">
+              {busy ? "يحلّل المحرك السجلات والوصفات والقياسات وخط الحالة…" : `وُلّد ${timeAgo(insight!.generatedAt)} — تحليل حتمي قابل للتفسير من بيانات الملف نفسها`}
+            </p>
+          </div>
+          <Btn variant="outline" onClick={gen} disabled={busy}><IcRefresh size={15} /> إعادة التوليد</Btn>
+        </div>
+        {busy ? (
+          <div className="flex items-center gap-3 border-t border-line px-6 py-5">
+            <span className="flex gap-1">
+              <span className="typing-dot h-2 w-2 rounded-full bg-pine-500" />
+              <span className="typing-dot h-2 w-2 rounded-full bg-pine-500" />
+              <span className="typing-dot h-2 w-2 rounded-full bg-pine-500" />
+            </span>
+            <p className="text-xs font-bold text-ink/50">قراءة العلامات الحيوية ومطابقة التفاعلات الدوائية…</p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-6 border-t border-line px-6 py-5">
+            <div className="relative h-24 w-24 shrink-0">
+              <svg viewBox="0 0 100 100" className="h-24 w-24 -rotate-90">
+                <circle cx="50" cy="50" r="40" fill="none" stroke="#e3ece6" strokeWidth="9" />
+                <circle cx="50" cy="50" r="40" fill="none" stroke={scoreColor} strokeWidth="9" strokeLinecap="round"
+                  strokeDasharray={C} strokeDashoffset={C * (1 - score / 100)} style={{ transition: "stroke-dashoffset 1.1s cubic-bezier(.22,1,.36,1)" }} />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="num font-display text-2xl font-extrabold" style={{ color: scoreColor }}>{score}</span>
+                <span className="text-[8px] font-bold text-ink/40">مؤشر الضبط</span>
+              </div>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-xl font-bold text-ink">{insight!.oneLiner}</p>
+              <p className="mt-1 text-xs leading-5 text-ink/50">
+                {insight!.risks.length === 0
+                  ? "لا تنبيهات سلامة فعالة — الخطة الحالية آمنة وفق قاعدة التفاعلات والحساسيات."
+                  : `${insight!.risks.length} تنبيه فعّال (${insight!.risks.filter((r) => r.level === "high").length} عالٍ) — التفاصيل أدناه.`}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {insight && (
+        <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+          <div className="card space-y-3 p-6">
+            <h4 className="font-display flex items-center gap-2 text-sm font-bold text-ink">
+              <IcFile size={16} className="text-pine-600" /> السرد السريري
+            </h4>
+            {insight.paragraphs.slice(0, shown).map((p, i) => (
+              <p key={i} className="anim-fade border-s-2 border-pine-200 ps-3.5 text-xs leading-6 text-ink/75">{p}</p>
+            ))}
+            {shown < insight.paragraphs.length && (
+              <span className="flex gap-1 ps-3.5">
+                <span className="typing-dot h-1.5 w-1.5 rounded-full bg-pine-400" />
+                <span className="typing-dot h-1.5 w-1.5 rounded-full bg-pine-400" />
+                <span className="typing-dot h-1.5 w-1.5 rounded-full bg-pine-400" />
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-5">
+            {insight.risks.length > 0 && (
+              <div className="card p-5">
+                <h4 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-ink">
+                  <IcAlert size={16} className="text-clay-500" /> تنبيهات السلامة
+                </h4>
+                <div className="space-y-2">
+                  {insight.risks.map((r, i) => (
+                    <div key={i} className={cx("anim-fade rounded-lg border px-3.5 py-2.5", RISK_META[r.level].cls)} style={{ animationDelay: `${i * 70}ms` }}>
+                      <p className="text-[10px] font-extrabold">{RISK_META[r.level].label}</p>
+                      <p className="mt-0.5 text-[11px] font-semibold leading-5">{r.text}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {insight.trends.length > 0 && (
+              <div className="card p-5">
+                <h4 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-ink">
+                  <IcPulse size={16} className="text-pine-600" /> الاتجاهات
+                </h4>
+                <div className="space-y-2">
+                  {insight.trends.map((tr, i) => (
+                    <div key={i} className="flex items-center gap-3 rounded-lg border border-line px-3.5 py-2.5 transition hover:border-pine-200">
+                      <span className={cx("num w-14 shrink-0 rounded-md px-2 py-1 text-center text-[10px] font-extrabold",
+                        tr.direction === "flat" ? "bg-mist text-ink/50" : tr.good ? "bg-pine-50 text-pine-700" : "bg-clay-50 text-clay-600")}>
+                        {tr.direction === "up" ? "صاعد" : tr.direction === "down" ? "هابط" : "مستقر"}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-ink">{tr.label}</p>
+                        <p className="num text-[10px] text-ink/45">{tr.delta}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <p className="flex items-center gap-2 text-[10px] text-ink/35">
+        <IcSparkle size={12} className="text-pine-500" />
+        محرك استنتاج حتمي يعمل على بيانات الملف الفعلية ولا يرسلها خارج الجهاز في وضع المحاكاة — أداة إسناد للطبيب وليست بديلًا عن التقييم السريري.
+      </p>
     </div>
   );
 }
@@ -697,6 +846,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
   const TABS: { key: Tab; label: string; count: number }[] = [
     { key: "overview", label: "نظرة عامة", count: 0 },
     { key: "health", label: "الحالة الصحية", count: health.length },
+    { key: "ai", label: "الذكاء السريري", count: 0 },
     { key: "vitals", label: "قياساتي", count: vitals.length },
     { key: "records", label: "السجلات الطبية", count: records.length },
     { key: "rx", label: "الوصفات", count: rxs.length },
@@ -828,6 +978,12 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
           <SafetyCard patient={patient} rxs={rxs} />
         </Reveal>
         </div>
+      )}
+
+      {tab === "ai" && (
+        <Reveal delay={140}>
+          <AIView patientId={patient.id} />
+        </Reveal>
       )}
 
       {tab === "vitals" && (

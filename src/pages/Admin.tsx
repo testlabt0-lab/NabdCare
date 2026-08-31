@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
 import { ApiError } from "../lib/api";
-import type { Appointment, AuditEntry, Patient, Settings, User } from "../lib/types";
+import type { Appointment, AuditEntry, Branch, Patient, Settings, User } from "../lib/types";
+import type { WeeklyReport } from "../lib/api";
 import { cx, download, timeAgo, todayISO, addDaysISO, fmtDateShort } from "../lib/utils";
+import { useActiveBranch } from "../lib/branch";
 import { Avatar, Btn, Empty, Modal, Reveal, SkeletonRows, Tag, Toggle, useToast } from "../components/ui";
 import VitalsChart from "../components/VitalsChart";
-import { IcAlert, IcCalendar, IcCheckCircle, IcDb, IcDownload, IcInfo, IcRefresh, IcSearch, IcShield, IcShieldCheck, IcTrend, IcUsers } from "../components/icons";
+import { IcAlert, IcBranch, IcCalendar, IcCheckCircle, IcDb, IcDownload, IcInfo, IcPhone, IcPlus, IcPrinter, IcRefresh, IcSearch, IcShield, IcShieldCheck, IcSparkle, IcTrend, IcUsers } from "../components/icons";
 
 /* ================= audit page ================= */
 
@@ -79,7 +81,25 @@ export function AuditPage() {
 /* ================= operational insights ================= */
 
 function InsightsTab({ appts, patients }: { appts: Appointment[]; patients: Patient[] }) {
+  const activeBranch = useActiveBranch();
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [report, setReport] = useState<WeeklyReport | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
   const t = todayISO();
+
+  useEffect(() => { api.listBranches().then(setBranches).catch(() => {}); }, []);
+
+  const genReport = async () => {
+    setReportBusy(true);
+    try {
+      const r = await api.generateBranchReport(activeBranch);
+      setReport(r);
+    } catch {
+      /* surfaced by the engine */
+    } finally {
+      setReportBusy(false);
+    }
+  };
   const live = appts.filter((a) => a.status !== "cancelled");
   const completed = appts.filter((a) => a.status === "completed");
   const cancelled = appts.filter((a) => a.status === "cancelled");
@@ -206,6 +226,162 @@ function InsightsTab({ appts, patients }: { appts: Appointment[]; patients: Pati
           </div>
         </div>
       </Reveal>
+
+      <Reveal delay={260}>
+        <div className="card overflow-hidden">
+          <div className="flex flex-wrap items-center gap-3 border-b border-line bg-gradient-to-l from-pine-50/70 to-white px-5 py-4">
+            <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-pine-900 text-pine-300">
+              <IcSparkle size={19} />
+              <span className="absolute -end-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-honey-400 pulse-dot" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-base font-bold">التقرير التشغيلي الأسبوعي</h3>
+              <p className="text-[11px] text-ink/45">
+                يولّده محرك التحليل من بيانات {activeBranch ? branches.find((b) => b.id === activeBranch)?.name ?? "الفرع النشط" : "كامل الفروع"} — جاهز للطباعة أو PDF
+              </p>
+            </div>
+            <Btn variant="dark" loading={reportBusy} onClick={() => void genReport()}><IcSparkle size={15} /> توليد التقرير</Btn>
+            {report && <Btn variant="outline" onClick={() => window.print()}><IcPrinter size={15} /> طباعة</Btn>}
+          </div>
+          {report && (
+            <div className="print-area anim-fade space-y-4 p-6">
+              <div className="flex items-end justify-between border-b-2 border-pine-900 pb-3">
+                <div>
+                  <p className="font-display text-xl font-extrabold text-pine-900">{report.title}</p>
+                  <p className="num mt-0.5 text-xs text-ink/50">{report.period}</p>
+                </div>
+                <span className="font-display text-2xl font-extrabold text-pine-200">نَبض</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {report.kpis.map((k) => (
+                  <div key={k.label} className="rounded-lg border border-line bg-mist/40 px-2 py-2.5 text-center">
+                    <p className="num font-display text-lg font-bold text-pine-800">{k.value}</p>
+                    <p className="text-[9px] font-bold text-ink/45">{k.label}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-2.5">
+                {report.paragraphs.map((p, i) => <p key={i} className="text-xs leading-6 text-ink/75">{p}</p>)}
+              </div>
+              <p className="num border-t border-line pt-3 text-[10px] text-ink/35">وُلّد آليًا {timeAgo(report.generatedAt)} — وثيقة تشغيلية داخلية</p>
+            </div>
+          )}
+        </div>
+      </Reveal>
+    </div>
+  );
+}
+
+/* ================= branches tab ================= */
+
+function BranchesTab({ branches, stats, onAdd }: {
+  branches: Branch[];
+  stats: { branchId: string; patients: number; doctors: number; todayAppts: number }[];
+  onAdd: () => void;
+}) {
+  const activeBranch = useActiveBranch();
+  const st = (id: string) => stats.find((s) => s.branchId === id);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-ink/45">إحصاءات شاملة لكل فرع — غيّر نطاق العرض من الشريط العلوي لتصفية المنصة كاملة</p>
+        <Btn onClick={onAdd}><IcPlus size={16} /> فرع جديد</Btn>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {branches.map((b, i) => {
+          const s = st(b.id);
+          return (
+            <Reveal key={b.id} delay={i * 60}>
+              <div className="card group overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+                <div className="h-1.5 transition-all duration-300 group-hover:h-2.5" style={{ background: b.color }} />
+                <div className="p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl text-white shadow-sm transition-transform group-hover:scale-110" style={{ background: b.color }}>
+                      <IcBranch size={21} />
+                    </span>
+                    <Tag tone={b.active ? "pine" : "mist"}>{b.active ? "نشط" : "موقوف"}</Tag>
+                  </div>
+                  <h3 className="font-display mt-3 text-base font-bold text-ink">{b.name}</h3>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink/45">
+                    <span className="flex items-center gap-1"><IcUsers size={12} /> {b.manager}</span>
+                    <span className="num flex items-center gap-1" dir="ltr"><IcPhone size={11} /> {b.phone}</span>
+                  </p>
+                  <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-4 text-center">
+                    {([["مرضى", s?.patients ?? 0], ["أطباء", s?.doctors ?? 0], ["مواعيد اليوم", s?.todayAppts ?? 0]] as const).map(([l, v]) => (
+                      <div key={l}>
+                        <p className="num font-display text-xl font-bold" style={{ color: b.color }}>{v}</p>
+                        <p className="text-[10px] font-bold text-ink/40">{l}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {activeBranch === b.id && (
+                    <p className="anim-fade mt-3 rounded-lg bg-pine-50 px-3 py-1.5 text-center text-[10px] font-bold text-pine-700">هذا هو النطاق المعروض الآن</p>
+                  )}
+                </div>
+              </div>
+            </Reveal>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function BranchForm({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
+  const { push } = useToast();
+  const [f, setF] = useState({ name: "", city: "الرياض", manager: "", phone: "", color: "#14654c" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const COLORS = ["#14654c", "#2f7fa3", "#b3652e", "#7a4fa3", "#a83c5b", "#3d7a8c"];
+
+  const submit = async () => {
+    if (!f.name.trim() || !f.manager.trim()) { setErr("اسم الفرع ومديره حقلان إلزاميان"); return; }
+    setBusy(true); setErr("");
+    try {
+      await api.createBranch(f);
+      push("success", "افتُتح الفرع وأضيف إلى النطاقات");
+      onDone();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "تعذّر الإنشاء");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label className="field-label">اسم الفرع *</label>
+          <input className="field" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="مثال: مكة — فرع العزيزية" />
+        </div>
+        <div>
+          <label className="field-label">المدينة</label>
+          <input className="field" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} />
+        </div>
+        <div>
+          <label className="field-label">مدير الفرع *</label>
+          <input className="field" value={f.manager} onChange={(e) => setF({ ...f, manager: e.target.value })} />
+        </div>
+        <div>
+          <label className="field-label">هاتف الفرع</label>
+          <input className="field num" dir="ltr" style={{ textAlign: "left" }} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="01xxxxxxxx" />
+        </div>
+        <div>
+          <label className="field-label">اللون المميز</label>
+          <div className="flex gap-2 pt-1.5">
+            {COLORS.map((c) => (
+              <button key={c} type="button" onClick={() => setF({ ...f, color: c })}
+                className={cx("h-8 w-8 rounded-full transition-transform hover:scale-110", f.color === c && "ring-2 ring-ink ring-offset-2")}
+                style={{ background: c }} aria-label={c} />
+            ))}
+          </div>
+        </div>
+      </div>
+      {err && <p className="rounded-lg bg-clay-50 px-3.5 py-2.5 text-xs font-semibold text-clay-700">{err}</p>}
+      <div className="flex justify-end gap-2 border-t border-line pt-4">
+        <Btn variant="ghost" onClick={onCancel}>إلغاء</Btn>
+        <Btn loading={busy} onClick={() => void submit()}><IcBranch size={15} /> افتتاح الفرع</Btn>
+      </div>
     </div>
   );
 }
@@ -215,12 +391,15 @@ function InsightsTab({ appts, patients }: { appts: Appointment[]; patients: Pati
 export default function Admin() {
   const { user } = useAuth();
   const { push } = useToast();
-  const [tab, setTab] = useState<"staff" | "security" | "data" | "insights">("staff");
+  const [tab, setTab] = useState<"staff" | "security" | "data" | "insights" | "branches">("staff");
   const [users, setUsers] = useState<User[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [stats, setStats] = useState<{ table: string; count: number }[]>([]);
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [bstats, setBstats] = useState<{ branchId: string; patients: number; doctors: number; todayAppts: number }[]>([]);
+  const [creatingBranch, setCreatingBranch] = useState(false);
   const [busyToggle, setBusyToggle] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -233,7 +412,13 @@ export default function Admin() {
     api.tableStats().then(setStats).catch(() => {});
     api.listAppointments().then(setAppts).catch(() => {});
     api.listPatients().then(setPatients).catch(() => {});
+    void reloadBranches();
   }, []);
+
+  const reloadBranches = () => {
+    api.listBranches().then(setBranches).catch(() => {});
+    api.branchStats().then(setBstats).catch(() => {});
+  };
 
   const toggleActive = async (u: User, v: boolean) => {
     setBusyToggle(u.id);
@@ -290,7 +475,7 @@ export default function Admin() {
     <div className="space-y-5">
       <Reveal>
         <div className="flex gap-1.5 rounded-xl border border-line bg-white p-1.5">
-          {([["staff", "الطاقم والحسابات", <IcUsers key="i" size={16} />], ["security", "سياسات الأمان", <IcShield key="i" size={16} />], ["data", "قاعدة البيانات", <IcDb key="i" size={16} />], ["insights", "مؤشرات التشغيل", <IcTrend key="i" size={16} />]] as const).map(([k, l, ic]) => (
+          {([["staff", "الطاقم والحسابات", <IcUsers key="i" size={16} />], ["security", "سياسات الأمان", <IcShield key="i" size={16} />], ["data", "قاعدة البيانات", <IcDb key="i" size={16} />], ["insights", "مؤشرات التشغيل", <IcTrend key="i" size={16} />], ["branches", "الفروع", <IcBranch key="i" size={16} />]] as const).map(([k, l, ic]) => (
             <button key={k} onClick={() => setTab(k)}
               className={cx("flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition-all",
                 tab === k ? "bg-pine-900 text-white shadow" : "text-ink/50 hover:bg-mist hover:text-ink")}>
@@ -451,6 +636,16 @@ export default function Admin() {
 
       {tab === "insights" && (
         <InsightsTab appts={appts} patients={patients} />
+      )}
+
+      {tab === "branches" && (
+        <BranchesTab branches={branches} stats={bstats} onAdd={() => setCreatingBranch(true)} />
+      )}
+
+      {creatingBranch && (
+        <Modal title="افتتاح فرع جديد" subtitle="يُضاف الفرع فورًا ويظهر في مبدّل النطاق أعلى الشاشة" onClose={() => setCreatingBranch(false)}>
+          <BranchForm onCancel={() => setCreatingBranch(false)} onDone={() => { setCreatingBranch(false); reloadBranches(); }} />
+        </Modal>
       )}
 
       {confirmReset && (

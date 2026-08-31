@@ -4,7 +4,7 @@ export interface Branch {
   id: string;
   name: string;
   city: string;
-  address: string;
+  manager: string;
   phone: string;
   color: string;
   active: boolean;

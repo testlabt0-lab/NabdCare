@@ -11,6 +11,7 @@ import { resolveMode, activeModeSync } from "./mode";
 export { ApiError } from "./sim";
 export type { StaffInfo, ConversationView, ChannelView } from "./sim";
 export type { InteractionResult, InteractionHit, InteractionSeverity } from "./interactions";
+export type { PatientInsight, WeeklyReport, RiskItem, TrendItem } from "./ai";
 export { DRUG_DB, SEVERITY_META } from "./interactions";
 export { activeModeSync, resolveMode };
 
@@ -101,3 +102,13 @@ export const listCases: Api["listCases"] = (...a) => impl().then((m) => m.listCa
 export const createCase: Api["createCase"] = (...a) => impl().then((m) => m.createCase(...a));
 export const setCaseStatus: Api["setCaseStatus"] = (...a) => impl().then((m) => m.setCaseStatus(...a));
 export const assignCase: Api["assignCase"] = (...a) => impl().then((m) => m.assignCase(...a));
+
+/* ---- branches ---- */
+export const listBranches: Api["listBranches"] = (...a) => impl().then((m) => m.listBranches(...a));
+export const createBranch: Api["createBranch"] = (...a) => impl().then((m) => m.createBranch(...a));
+export const toggleBranch: Api["toggleBranch"] = (...a) => impl().then((m) => m.toggleBranch(...a));
+export const branchStats: Api["branchStats"] = (...a) => impl().then((m) => m.branchStats(...a));
+
+/* ---- clinical AI ---- */
+export const generatePatientInsight: Api["generatePatientInsight"] = (...a) => impl().then((m) => m.generatePatientInsight(...a));
+export const generateBranchReport: Api["generateBranchReport"] = (...a) => impl().then((m) => m.generateBranchReport(...a));

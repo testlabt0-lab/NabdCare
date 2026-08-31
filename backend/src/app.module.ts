@@ -10,6 +10,7 @@ import { MessagingModule } from "./messaging/messaging.module";
 import { AdminModule } from "./admin/admin.module";
 import { VitalsModule } from "./vitals/vitals.module";
 import { HealthModule } from "./health";
+import { InsightsModule } from "./insights/insights.module";
 
 @Module({
   imports: [

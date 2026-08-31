@@ -181,6 +181,17 @@ async function main() {
     if (!existing) await prisma.drugInteraction.create({ data: { drugA, drugB, severity, mechanism, recommendation } });
   }
 
+  // ---------- branches (multi-location) ----------
+  const b1 = await prisma.branch.upsert({ where: { name: "الرياض — المقر الرئيسي" }, update: {}, create: { name: "الرياض — المقر الرئيسي", city: "الرياض", manager: "ليلى الحسن", phone: "0114567890", color: "#14654c" } });
+  const b2 = await prisma.branch.upsert({ where: { name: "جدة — فرع الحمراء" }, update: {}, create: { name: "جدة — فرع الحمراء", city: "جدة", manager: "سمير حداد", phone: "0126789012", color: "#2f7fa3" } });
+  const b3 = await prisma.branch.upsert({ where: { name: "الدمام — فرع الشاطئ" }, update: {}, create: { name: "الدمام — فرع الشاطئ", city: "الدمام", manager: "رنا القصاب", phone: "0138901234", color: "#b3652e" } });
+
+  await prisma.patient.update({ where: { id: p1.id },  { branchId: b1.id } });
+  await prisma.patient.update({ where: { id: p2.id }, data: { branchId: b2.id } });
+  await prisma.patient.update({ where: { id: p3.id }, data: { branchId: b1.id } });
+  await prisma.user.update({ where: { id: doc1.id }, data: { branchIds: [b1.id, b2.id] } });
+  await prisma.user.update({ where: { id: doc2.id }, data: { branchIds: [b1.id, b3.id] } });
+
   // ---------- settings ----------
   await prisma.setting.upsert({
     where: { key: "security" },

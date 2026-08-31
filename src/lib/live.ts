@@ -11,9 +11,10 @@ import type {
   User, Patient, Appointment, ApptStatus, Message, Prescription,
   MedicalRecord, AuditEntry, AppNotification, Settings, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
-  HealthState, Channel, ChannelMessage, MedicalCase,
+  HealthState, Channel, ChannelMessage, MedicalCase, Branch,
 } from "./types";
 import type { ChannelView } from "./sim";
+import type { PatientInsight, WeeklyReport } from "./ai";
 import type { ConversationView } from "./sim";
 
 /* ================= tokens ================= */
@@ -386,6 +387,35 @@ export async function setCaseStatus(id: string, status: MedicalCase["status"]): 
 
 export async function assignCase(id: string, doctorId: string): Promise<void> {
   await http<{ ok: boolean }>(`/cases/${id}/assign`, { method: "PATCH", body: { doctorId } });
+}
+
+/* ---- branches (real endpoints under /branches) ---- */
+
+export async function listBranches(): Promise<Branch[]> {
+  return http<Branch[]>("/branches");
+}
+
+export async function createBranch(payload: { name: string; city: string; manager: string; phone: string; color: string }): Promise<Branch> {
+  return http<Branch>("/branches", { method: "POST", body: payload });
+}
+
+export async function toggleBranch(id: string, active: boolean): Promise<void> {
+  await http<{ ok: boolean }>(`/branches/${id}/active`, { method: "PATCH", body: { active } });
+}
+
+export async function branchStats(): Promise<{ branchId: string; patients: number; doctors: number; todayAppts: number }[]> {
+  return http<{ branchId: string; patients: number; doctors: number; todayAppts: number }[]>("/branches/stats");
+}
+
+/* ---- clinical AI (real endpoints under /ai) ---- */
+
+export async function generatePatientInsight(patientId: string): Promise<PatientInsight> {
+  return http<PatientInsight>(`/ai/patients/${patientId}/insight`, { method: "POST" });
+}
+
+export async function generateBranchReport(branchId: string | null): Promise<WeeklyReport> {
+  const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+  return http<WeeklyReport>(`/ai/report/weekly${qs}`, { method: "POST" });
 }
 
 /* ---- drug interactions (real endpoint: GET /interactions/check) ---- */

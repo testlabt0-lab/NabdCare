@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
-import type { AppNotification, Patient, Role } from "../lib/types";
+import type { AppNotification, Branch, Patient, Role } from "../lib/types";
 import { cx, timeAgo, weekStart, isoDate } from "../lib/utils";
+import { setActiveBranch, useActiveBranch } from "../lib/branch";
 import {
-  IcBell, IcCalendar, IcCalendarPlus, IcChat, IcCheck, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
+  IcBell, IcBranch, IcCalendar, IcCalendarPlus, IcChat, IcCheck, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
   IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
 } from "./icons";
 import { Avatar, PName, useToast } from "./ui";
@@ -30,6 +31,62 @@ const NAV: Omit<NavItem, "badge">[] = [
   { key: "api", label: "دليل الـ API", icon: (p) => <IcRoute {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "roadmap", label: "خارطة المنتج", icon: (p) => <IcMap {...p} />, roles: ["doctor", "patient", "admin"] },
 ];
+
+function BranchSwitcher() {
+  const { user } = useAuth();
+  const active = useActiveBranch();
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api.listBranches().then((b) => alive && setBranches(b)).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  if (!user || user.role === "patient") return null;
+  const allowed =
+    user.role === "admin" || (user.branchIds ?? []).length === 0
+      ? branches
+      : branches.filter((b) => (user.branchIds ?? []).includes(b.id));
+  if (allowed.length === 0) return null;
+  const current = allowed.find((b) => b.id === active) ?? null;
+
+  return (
+    <div className="relative hidden sm:block">
+      <button onClick={() => setOpen((v) => !v)} title="الفرع النشط — يفلتر المرضى والمواعيد"
+        className={cx("flex items-center gap-2 rounded-full border px-3 py-2 text-[11px] font-bold transition-all",
+          current ? "border-line bg-white text-ink/70 hover:border-pine-300 hover:text-pine-700" : "border-pine-300 bg-pine-50 text-pine-700")}>
+        <span className="h-2 w-2 rounded-full" style={{ background: current?.color ?? "#177a5b" }} />
+        <span className="max-w-28 truncate">{current ? current.name.split("—")[0].trim() : "كل الفروع"}</span>
+        <IcBranch size={13} className="opacity-60" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="anim-scale absolute end-0 top-full z-40 mt-2 w-72 overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+            <p className="border-b border-line px-4 py-2.5 text-[10px] font-bold text-ink/40">نطاق العرض — يُفلتر المرضى والمواعيد فورًا</p>
+            <button onClick={() => { setActiveBranch(null); setOpen(false); }}
+              className={cx("flex w-full items-center gap-2.5 px-4 py-2.5 text-start text-xs font-bold transition hover:bg-pine-50", !active && "bg-pine-50 text-pine-700")}>
+              <span className="h-2.5 w-2.5 rounded-full bg-pine-500" /> كل الفروع
+              {!active && <IcCheck size={14} className="ms-auto text-pine-600" />}
+            </button>
+            {allowed.map((b) => (
+              <button key={b.id} onClick={() => { setActiveBranch(b.id); setOpen(false); }}
+                className={cx("flex w-full items-center gap-2.5 px-4 py-2.5 text-start text-xs font-bold transition hover:bg-pine-50",
+                  active === b.id && "bg-pine-50 text-pine-700", !b.active && "opacity-50")}>
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: b.color }} />
+                <span className="min-w-0 flex-1 truncate">{b.name}</span>
+                <span className="text-[9px] font-semibold text-ink/35">{b.city}</span>
+                {active === b.id && <IcCheck size={14} className="text-pine-600" />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function Layout({ route, nav, children }: { route: Route; nav: (r: Route) => void; children: ReactNode }) {
   const { user, logout, privacy, togglePrivacy } = useAuth();
@@ -213,6 +270,7 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
               )}
             </div>
 
+            <BranchSwitcher />
             <ConnectionPanel />
 
             {/* privacy mode */}

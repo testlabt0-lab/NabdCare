@@ -60,6 +60,9 @@ model User {
   twoFAEnabled Boolean @default(false)
   twoFASecret  String?
 
+  // doctors/admins: branches served; empty = all branches
+  branchIds    String[]
+
   patient       Patient?
   refreshTokens RefreshToken[]
   memberships   ConversationMember[]
@@ -103,6 +106,7 @@ model Patient {
   chronic             String[]
   allergies           String[]
   notes               String?
+  branchId            String?
 
   appointments Appointment[]
   records      MedicalRecord[]
@@ -125,6 +129,7 @@ model Appointment {
   type      String
   status    ApptStatus @default(PENDING)
   notes     String?
+  branchId  String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -247,6 +252,17 @@ model Setting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+model Branch {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  city      String
+  manager   String
+  phone     String   @default("")
+  color     String   @default("#14654c")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
 }
 
 model VitalReading {

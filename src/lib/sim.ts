@@ -7,11 +7,13 @@ import type {
   User, Patient, Appointment, ApptStatus, Conversation, Message, Prescription,
   MedicalRecord, AuditEntry, AppNotification, Settings, DB, Session, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
-  HealthState, Channel, ChannelMessage, MedicalCase,
+  HealthState, Channel, ChannelMessage, MedicalCase, Branch,
 } from "./types";
 import { addDaysISO, b64url, delay, fromB64url, hash, todayISO, uid } from "./utils";
 import { evaluateInteractions, type InteractionResult } from "./interactions";
 import { toFhirBundle } from "./fhir";
+import { analyzePatient, weeklyReport, type PatientInsight, type WeeklyReport } from "./ai";
+import { getActiveBranch } from "./branch";
 
 export class ApiError extends Error {}
 
@@ -90,9 +92,12 @@ function notifyPush(db: DB, userId: string, kind: AppNotification["kind"], text:
 /* ================= patients ================= */
 
 export async function listPatients(): Promise<Patient[]> {
-  requireAuth();
+  const u = requireAuth();
   await delay();
-  return [...getDB().patients].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const all = [...getDB().patients].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const br = getActiveBranch();
+  if (u.role === "patient" || !br) return all;
+  return all.filter((p) => p.branchId === br);
 }
 
 export async function savePatient(data: Omit<Patient, "id" | "createdAt">, id?: string): Promise<Patient> {
@@ -107,7 +112,7 @@ export async function savePatient(data: Omit<Patient, "id" | "createdAt">, id?: 
     persist();
     return db.patients[idx];
   }
-  const p: Patient = { ...data, id: uid("p"), createdAt: new Date().toISOString().slice(0, 10) };
+  const p: Patient = { ...data, branchId: data.branchId ?? getActiveBranch() ?? "b1", id: uid("p"), createdAt: new Date().toISOString().slice(0, 10) };
   db.patients.unshift(p);
   auditPush(db, u.id, u.name, "إضافة مريض", `تسجيل مريض جديد: ${data.name}`, "info");
   persist();
@@ -127,9 +132,12 @@ export async function removePatient(id: string): Promise<void> {
 /* ================= appointments ================= */
 
 export async function listAppointments(): Promise<Appointment[]> {
-  requireAuth();
+  const u = requireAuth();
   await delay();
-  return [...getDB().appointments];
+  const all = [...getDB().appointments];
+  const br = getActiveBranch();
+  if (u.role === "patient" || !br) return all;
+  return all.filter((a) => a.branchId === br);
 }
 
 export async function createAppointment(data: { patientId: string; doctorId: string; date: string; time: string; type: string; notes?: string }): Promise<Appointment> {
@@ -139,7 +147,11 @@ export async function createAppointment(data: { patientId: string; doctorId: str
   const clash = db.appointments.find((a) => a.doctorId === data.doctorId && a.date === data.date && a.time === data.time && a.status !== "cancelled");
   if (clash) throw new ApiError("يوجد موعد آخر للطبيب نفسه في هذا التوقيت");
   const status: ApptStatus = u.role === "patient" ? "pending" : "confirmed";
-  const a: Appointment = { ...data, id: uid("a"), status, createdAt: new Date().toISOString() };
+  const a: Appointment = {
+    ...data, id: uid("a"), status,
+    branchId: db.patients.find((p) => p.id === data.patientId)?.branchId ?? getActiveBranch() ?? undefined,
+    createdAt: new Date().toISOString(),
+  };
   db.appointments.push(a);
   const patient = db.patients.find((p) => p.id === data.patientId);
   auditPush(db, u.id, u.name, "حجز موعد", `${data.type} — ${patient?.name ?? ""} بتاريخ ${data.date} ${data.time}`, "info");
@@ -913,6 +925,91 @@ export async function assignCase(id: string, doctorId: string): Promise<void> {
   auditPush(db, u.id, u.name, "تكليف طبيب بحالة", `${doc?.name ?? ""} — ${c.title}`, "info");
   notifyPush(db, doctorId, "system", `كُلّفت بحالة: ${c.title}`);
   persist();
+}
+
+/* ================= branches (multi-location) ================= */
+
+export async function listBranches(): Promise<Branch[]> {
+  requireAuth();
+  await delay(220);
+  return [...getDB().branches];
+}
+
+export async function createBranch(payload: { name: string; city: string; manager: string; phone: string; color: string }): Promise<Branch> {
+  const u = requireRole("admin");
+  await delay(450);
+  const db = getDB();
+  if (db.branches.some((b) => b.name.trim() === payload.name.trim())) throw new ApiError("يوجد فرع بهذا الاسم بالفعل");
+  const b: Branch = { id: uid("b"), ...payload, active: true, createdAt: new Date().toISOString().slice(0, 10) };
+  db.branches.push(b);
+  auditPush(db, u.id, u.name, "افتتاح فرع جديد", b.name, "info");
+  persist();
+  return b;
+}
+
+export async function branchStats(): Promise<{ branchId: string; patients: number; doctors: number; todayAppts: number }[]> {
+  requireRole("admin");
+  await delay(300);
+  const db = getDB();
+  const t = todayISO();
+  return db.branches.map((b) => ({
+    branchId: b.id,
+    patients: db.patients.filter((p) => p.branchId === b.id).length,
+    doctors: db.users.filter((u) => u.role === "doctor" && (u.branchIds ?? []).includes(b.id)).length,
+    todayAppts: db.appointments.filter((a) => a.branchId === b.id && a.date === t && a.status !== "cancelled").length,
+  }));
+}
+
+export async function toggleBranch(id: string, active: boolean): Promise<void> {
+  const u = requireRole("admin");
+  await delay(300);
+  const db = getDB();
+  const b = db.branches.find((x) => x.id === id);
+  if (!b) throw new ApiError("الفرع غير موجود");
+  b.active = active;
+  auditPush(db, u.id, u.name, active ? "تفعيل فرع" : "إيقاف فرع", b.name, "warning");
+  persist();
+}
+
+/* ================= clinical AI (summaries & reports) ================= */
+
+export async function generatePatientInsight(patientId: string): Promise<PatientInsight> {
+  const u = requireAuth();
+  await delay(900);
+  const db = getDB();
+  const p = db.patients.find((x) => x.id === patientId);
+  if (!p) throw new ApiError("المريض غير موجود");
+  const docName = (id: string) => db.users.find((x) => x.id === id)?.name ?? "طبيب";
+  const insight = analyzePatient(
+    p,
+    db.records.filter((r) => r.patientId === patientId),
+    db.prescriptions.filter((r) => r.patientId === patientId),
+    db.vitalsLogs.filter((v) => v.patientId === patientId),
+    db.healthStates.filter((h) => h.patientId === patientId).sort((a, b) => b.at.localeCompare(a.at)),
+    db.appointments.filter((a) => a.patientId === patientId),
+    docName
+  );
+  auditPush(db, u.id, u.name, "توليد ملخص ذكي", `${p.name} — ${insight.oneLiner}`, "info");
+  persist();
+  return insight;
+}
+
+export async function generateBranchReport(branchId: string | null): Promise<WeeklyReport> {
+  const u = requireRole("doctor", "admin");
+  await delay(800);
+  const db = getDB();
+  const branch = branchId ? db.branches.find((b) => b.id === branchId) ?? null : null;
+  const patients = branch ? db.patients.filter((p) => p.branchId === branch.id) : [...db.patients];
+  const pids = new Set(patients.map((p) => p.id));
+  const report = weeklyReport(
+    branch, patients,
+    db.appointments.filter((a) => pids.has(a.patientId)),
+    db.healthStates.filter((h) => pids.has(h.patientId)),
+    db.cases.filter((c) => pids.has(c.patientId) && c.status !== "resolved").length
+  );
+  auditPush(db, u.id, u.name, "توليد تقرير أسبوعي", report.title, "info");
+  persist();
+  return report;
 }
 
 /** Evaluates a drug set against the knowledge base + patient allergies; every flagged check is audited */
