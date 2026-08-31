@@ -1,10 +1,10 @@
 import type {
   DB, User, Patient, Appointment, Conversation, Message, Prescription, MedicalRecord, AuditEntry,
-  AppNotification, Channel, ChannelMember, ChannelMessage, MedicalCase,
+  AppNotification, Channel, ChannelMember, ChannelMessage, MedicalCase, Branch,
 } from "./types";
 import { addDaysISO, todayISO, uid, hash } from "./utils";
 
-const DB_KEY = "nabd_db_v3";
+const DB_KEY = "nabd_db_v4";
 const SESSION_KEY = "nabd_session_v1";
 
 let cache: DB | null = null;
@@ -261,6 +261,22 @@ function seed(): DB {
     VL("v23", "p4", 0, 9, 127, 80, 65, 81.5),
   ];
 
+  /* ---- branches (multi-location) + assignments ---- */
+  const branches: Branch[] = [
+    { id: "b1", name: "الرياض — المقر الرئيسي", city: "الرياض", phone: "0114567890", color: "#14654c", manager: "ليلى الحسن", active: true, createdAt: daysAgoISO(400) },
+    { id: "b2", name: "جدة — فرع الحمراء", city: "جدة", phone: "0126789012", color: "#2f7fa3", manager: "سمير حداد", active: true, createdAt: daysAgoISO(220) },
+    { id: "b3", name: "الدمام — فرع الشاطئ", city: "الدمام", phone: "0138901234", color: "#b3652e", manager: "رنا القصاب", active: true, createdAt: daysAgoISO(120) },
+  ];
+  const branchByCity: Record<string, string> = {
+    "الرياض": "b1", "جدة": "b2", "مكة المكرمة": "b2", "المدينة المنورة": "b2", "الدمام": "b3", "الخبر": "b3",
+  };
+  patients.forEach((p) => { p.branchId = branchByCity[p.city] ?? "b1"; });
+  appointments.forEach((a) => { a.branchId = patients.find((p) => p.id === a.patientId)?.branchId; });
+  const branchAssign: Record<string, string[]> = {
+    u_admin: [], u_doc1: ["b1", "b2"], u_doc2: ["b1", "b3"], u_doc3: ["b1", "b2", "b3"], u_doc4: ["b3"],
+  };
+  users.forEach((u) => { u.branchIds = branchAssign[u.id] ?? []; });
+
   /* ---- health states (clinical trajectory per patient) ---- */
   const HS = (
     id: string, patientId: string, status: "stable" | "improving" | "deteriorating" | "critical",
@@ -332,6 +348,6 @@ function seed(): DB {
   return {
     users, patients, appointments, conversations, messages, prescriptions, records, audit, notifications,
     settings: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true },
-    vitalsLogs, healthStates, channels, channelMembers, channelMessages, cases,
+    vitalsLogs, healthStates, channels, channelMembers, channelMessages, cases, branches,
   };
 }

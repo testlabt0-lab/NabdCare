@@ -76,6 +76,8 @@ export const IcGlobe = make(<><circle cx="12" cy="12" r="10" /><path d="M2 12h20
 export const IcCalendarPlus = make(<><rect x="3" y="4.5" width="18" height="17" rx="2.5" /><path d="M16 2.5v4" /><path d="M8 2.5v4" /><path d="M3 10h18" /><path d="M12 13.5v5" /><path d="M9.5 16h5" /></>);
 export const IcDrop = make(<path d="M12 2.7s6.5 7 6.5 11.8a6.5 6.5 0 0 1-13 0C5.5 9.7 12 2.7 12 2.7z" />);
 export const IcScale = make(<><path d="M5 20h14" /><path d="M12 3v3" /><path d="M5 6.5h14l1.5 4.5a3 3 0 0 1-6 0L13 6.5" /><path d="M5 6.5L3.5 11a3 3 0 0 0 6 0L8 6.5" /></>);
+export const IcBranch = make(<><path d="M12 21V10" /><path d="M12 10C12 6 9 5 5.5 5" /><path d="M12 10c0-4 3-5 6.5-5" /><circle cx="5" cy="5" r="2" /><circle cx="19" cy="5" r="2" /><circle cx="12" cy="21" r="2" /></>);
+export const IcSparkle = make(<><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z" /><path d="M5 2l.7 1.8L7.5 4.5l-1.8.7L5 7l-.7-1.8L2.5 4.5l1.8-.7z" /></>);
 export const IcVideo = make(<><path d="M2.5 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2z" /><path d="M15.5 10.5l6-3.5v10l-6-3.5" /></>);
 export const IcMic = make(<><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0" /><path d="M12 17v4" /><path d="M8.5 21h7" /></>);
 export const IcMicOff = make(<><path d="M9 9v5a3 3 0 0 0 5.2 2" /><path d="M15 9.5V5a3 3 0 0 0-5.9-.8" /><path d="M5 10a7 7 0 0 0 10.6 6" /><path d="M19 10a7 7 0 0 1-.3 2.1" /><path d="M12 17v4" /><path d="M2 2l20 20" /></>);

@@ -25,6 +25,7 @@ export interface User {
   lastLogin?: string;
   createdAt: string;
   passkeys?: { id: string; createdAt: string }[];
+  branchIds?: string[]; // doctors/admins: branches they serve; empty = all
 }
 
 export interface Patient {
@@ -249,6 +250,7 @@ export interface DB {
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   cases: MedicalCase[];
+  branches: Branch[];
 }
 
 export interface Session {
