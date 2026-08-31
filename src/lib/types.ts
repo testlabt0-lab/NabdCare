@@ -111,6 +111,21 @@ export interface VitalsLog {
   glucose?: number;
   spo2?: number;
   notes?: string;
+  flagged?: boolean;
+  alertText?: string;
+}
+
+export interface SlotInfo {
+  time: string; // HH:mm
+  status: "open" | "booked" | "past" | "break" | "closed";
+}
+
+export interface DayAvailability {
+  date: string;
+  open: number;
+  total: number;
+  firstOpen?: string;
+  closed: boolean;
 }
 
 export type AuditSeverity = "info" | "warning" | "critical";

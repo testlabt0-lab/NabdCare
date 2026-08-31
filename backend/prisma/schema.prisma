@@ -249,6 +249,26 @@ model Setting {
   updatedAt DateTime @updatedAt
 }
 
+model VitalReading {
+  id         String   @id @default(cuid())
+  patientId  String
+  source     String   @default("self") // self | clinic
+  bpSys      Int?
+  bpDia      Int?
+  hr         Int?
+  temp       Float?
+  weight     Float?
+  glucose    Int?
+  spo2       Int?
+  notes      String?
+  flagged    Boolean  @default(false)
+  alertText  String?
+  recordedAt DateTime @default(now())
+
+  @@index([patientId, recordedAt])
+  @@index([flagged, recordedAt])
+}
+
 // ---------- drug safety knowledge base ----------
 
 enum IntSeverity {

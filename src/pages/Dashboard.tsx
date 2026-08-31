@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
-import type { Appointment, AuditEntry, MedicalRecord, Patient, Prescription } from "../lib/types";
+import type { Appointment, AuditEntry, MedicalRecord, Patient, Prescription, VitalsLog } from "../lib/types";
 import { APPT_STATUS_META, type ApptStatus } from "../lib/types";
 import { addDaysISO, cx, fmtClock, fmtDate, greeting, todayISO, timeAgo, ageOf } from "../lib/utils";
 import { Avatar, Btn, Empty, PName, Reveal, StatusBadge, Tag, useCountUp } from "../components/ui";
@@ -101,20 +101,22 @@ function useClinicData() {
   const [recs, setRecs] = useState<MedicalRecord[]>([]);
   const [audits, setAudits] = useState<AuditEntry[]>([]);
   const [staff, setStaff] = useState<StaffInfo[]>([]);
+  const [vitals, setVitals] = useState<VitalsLog[]>([]);
   const [loading, setLoading] = useState(true);
 
   const reload = () => {
     Promise.all([
       api.listPatients(), api.listAppointments(), api.listPrescriptions(), api.listRecords(),
       api.listAudit().catch(() => [] as AuditEntry[]), api.listStaff(),
-    ]).then(([p, a, r, m, au, st]) => {
-      setPatients(p); setAppts(a); setRxs(r); setRecs(m); setAudits(au); setStaff(st);
+      api.listVitals().catch(() => [] as VitalsLog[]),
+    ]).then(([p, a, r, m, au, st, vt]) => {
+      setPatients(p); setAppts(a); setRxs(r); setRecs(m); setAudits(au); setStaff(st); setVitals(vt);
       setLoading(false);
     }).catch(() => setLoading(false));
   };
 
   useEffect(reload, []);
-  return { patients, appts, rxs, recs, audits, staff, loading, reload };
+  return { patients, appts, rxs, recs, audits, staff, vitals, loading, reload };
 }
 
 const pName = (patients: Patient[], id: string) => patients.find((p) => p.id === id)?.name ?? "—";
@@ -122,8 +124,8 @@ const docName = (users: Map<string, string>, id: string) => users.get(id) ?? "�
 
 /* ================= doctor ================= */
 
-function DoctorView({ nav, patients, appts, rxs, reload }: {
-  nav: (r: Route) => void; patients: Patient[]; appts: Appointment[]; rxs: Prescription[]; reload: () => void;
+function DoctorView({ nav, patients, appts, rxs, vitals, reload }: {
+  nav: (r: Route) => void; patients: Patient[]; appts: Appointment[]; rxs: Prescription[]; vitals: VitalsLog[]; reload: () => void;
 }) {
   const { user } = useAuth();
   const t = todayISO();
@@ -173,6 +175,42 @@ function DoctorView({ nav, patients, appts, rxs, reload }: {
         <Stat icon={<IcUsers size={20} />} label="المرضى المسجلون" value={patients.length} sub="إجمالي السجلات النشطة" tone="sea" delay={180} />
         <Stat icon={<IcPill size={20} />} label="وصفات سارية" value={rxs.filter((r) => r.status === "active").length} sub="صادرة من جميع الأطباء" tone="clay" delay={240} />
       </div>
+
+      {vitals.filter((v) => v.flagged).length > 0 && (
+        <Reveal delay={100}>
+          <div className="overflow-hidden rounded-xl border border-clay-500/25 bg-gradient-to-l from-clay-50 to-honey-50">
+            <div className="flex items-center gap-2.5 border-b border-clay-500/15 px-5 py-3">
+              <span className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-clay-500/15 text-clay-600">
+                <IcAlert size={16} />
+                <span className="absolute -end-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-clay-500 pulse-dot" />
+              </span>
+              <div>
+                <h3 className="font-display text-sm font-bold text-clay-700">قراءات حيوية خارج النطاق</h3>
+                <p className="text-[10px] text-clay-600/80">قياسات ذاتية أرسلها المرضى وتتطلب مراجعة</p>
+              </div>
+            </div>
+            <div className="divide-y divide-clay-500/10">
+              {vitals.filter((v) => v.flagged).slice(0, 3).map((v) => (
+                <button key={v.id} onClick={() => nav({ page: "patient", param: v.patientId })}
+                  className="flex w-full items-center gap-3 px-5 py-3 text-start transition hover:bg-white/60">
+                  <Avatar name={pName(patients, v.patientId)} color="#a83c2b" size={34} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-ink"><PName name={pName(patients, v.patientId)} /></p>
+                    <p className="truncate text-[11px] text-clay-700">{v.alertText}</p>
+                  </div>
+                  {v.bpSys !== undefined && (
+                    <span className="num rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-clay-600 shadow-sm" dir="ltr">{v.bpSys}/{v.bpDia}</span>
+                  )}
+                  {v.glucose !== undefined && v.bpSys === undefined && (
+                    <span className="num rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-honey-700 shadow-sm" dir="ltr">{v.glucose}</span>
+                  )}
+                  <span className="w-16 shrink-0 text-end text-[10px] text-ink/40 num">{timeAgo(v.recordedAt)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </Reveal>
+      )}
 
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
         {/* today schedule */}

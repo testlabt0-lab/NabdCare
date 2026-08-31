@@ -4,13 +4,13 @@ import * as api from "../lib/api";
 import type { AppNotification, Patient, Role } from "../lib/types";
 import { cx, timeAgo, weekStart, isoDate } from "../lib/utils";
 import {
-  IcBell, IcCalendar, IcChat, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
+  IcBell, IcCalendar, IcCalendarPlus, IcChat, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
   IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
 } from "./icons";
 import { Avatar, PName } from "./ui";
 import ConnectionPanel from "./ConnectionPanel";
 
-export type Page = "dashboard" | "patients" | "patient" | "appointments" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
+export type Page = "dashboard" | "patients" | "patient" | "appointments" | "booking" | "messages" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
 export interface Route { page: Page; param?: string }
 
 interface NavItem { key: Page; label: string; icon: (p: { size?: number }) => ReactNode; roles: Role[]; badge?: number }
@@ -19,6 +19,7 @@ const NAV: Omit<NavItem, "badge">[] = [
   { key: "dashboard", label: "لوحة التحكم", icon: (p) => <IcGrid {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "patients", label: "المرضى", icon: (p) => <IcUsers {...p} />, roles: ["doctor", "admin"] },
   { key: "appointments", label: "المواعيد", icon: (p) => <IcCalendar {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "booking", label: "احجز موعدك", icon: (p) => <IcCalendarPlus {...p} />, roles: ["patient"] },
   { key: "messages", label: "الرسائل", icon: (p) => <IcChat {...p} />, roles: ["doctor", "patient"] },
   { key: "prescriptions", label: "الوصفات", icon: (p) => <IcPill {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "profile", label: "ملفي الصحي", icon: (p) => <IcUser {...p} />, roles: ["patient"] },
@@ -84,6 +85,7 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
   const pageTitle: Record<Page, string> = {
     dashboard: "لوحة التحكم", patients: "سجل المرضى", patient: "ملف المريض", appointments: role === "patient" ? "مواعيدي" : "جدول المواعيد",
     messages: "المراسلة الآمنة", prescriptions: "الوصفات الطبية", admin: "الإدارة والأمان", audit: "السجل الأمني", profile: "ملفي الصحي",
+    booking: "احجز موعدك",
     architecture: "البنية والتقنية",
     frameworks: "نزال الإطارات",
     api: "دليل الـ API",

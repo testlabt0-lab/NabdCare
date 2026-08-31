@@ -2,16 +2,17 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../lib/api";
 import { ApiError, type StaffInfo } from "../lib/api";
-import type { Appointment, MedicalRecord, Patient, Prescription } from "../lib/types";
+import type { Appointment, MedicalRecord, Patient, Prescription, VitalsLog } from "../lib/types";
 import { RECORD_TYPES } from "../lib/types";
-import { ageOf, cx, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
+import { ageOf, cx, fmtClock, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, StatusBadge, Tag, useToast } from "../components/ui";
-import { IcAlert, IcCalendar, IcChat, IcChevS, IcEdit, IcFile, IcHeartPulse, IcPhone, IcPill, IcPlus, IcPulse, IcRefresh, IcShieldCheck, IcUser } from "../components/icons";
+import VitalsChart from "../components/VitalsChart";
+import { IcAlert, IcCalendar, IcChat, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcUser } from "../components/icons";
 import { SEVERITY_META, type InteractionResult } from "../lib/api";
 import type { Route } from "../components/Layout";
 import { PatientForm, type PatientDraft } from "./Patients";
 
-type Tab = "overview" | "records" | "rx" | "appts";
+type Tab = "overview" | "vitals" | "records" | "rx" | "appts";
 
 /* ================= sparkline ================= */
 
@@ -192,6 +193,172 @@ function RecordModal({ patientId, onClose, onDone }: { patientId: string; onClos
   );
 }
 
+/* ================= vitals tab ================= */
+
+function VitalsTab({ patient, vitals, isSelf, onAdded }: {
+  patient: Patient; vitals: VitalsLog[]; isSelf: boolean; onAdded: () => void;
+}) {
+  const { push } = useToast();
+  const [f, setF] = useState({ bpSys: "", bpDia: "", hr: "", weight: "", glucose: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const asc = useMemo(() => [...vitals].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)), [vitals]);
+  const labels = asc.map((v) => v.recordedAt.slice(0, 10));
+  const col = (k: keyof VitalsLog) => asc.map((v) => v[k] as number | undefined);
+  const flags = asc.map((v) => !!v.flagged);
+  const latest = vitals[0]; // list comes desc
+  const hasGlucose = asc.some((v) => v.glucose !== undefined);
+
+  const status = latest
+    ? latest.flagged
+      ? { label: latest.alertText ?? "خارج النطاق", cls: "bg-clay-50 text-clay-700 border-clay-500/30", dot: "bg-clay-500" }
+      : { label: "ضمن النطاق الآمن", cls: "bg-pine-50 text-pine-700 border-pine-200", dot: "bg-pine-500" }
+    : null;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    const payload = {
+      bpSys: f.bpSys ? Number(f.bpSys) : undefined,
+      bpDia: f.bpDia ? Number(f.bpDia) : undefined,
+      hr: f.hr ? Number(f.hr) : undefined,
+      weight: f.weight ? Number(f.weight) : undefined,
+      glucose: f.glucose ? Number(f.glucose) : undefined,
+    };
+    try {
+      const { alert } = await api.addVital(payload);
+      if (alert) push("error", alert);
+      else push("success", "سُجلت القياسات في ملفك");
+      setF({ bpSys: "", bpDia: "", hr: "", weight: "", glucose: "" });
+      onAdded();
+    } catch (ex) {
+      setErr(ex instanceof ApiError ? ex.message : "تعذّر التسجيل");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (vitals.length === 0 && !isSelf) {
+    return <div className="card"><Empty icon={<IcHeartPulse size={26} />} title="لا قياسات مسجلة" hint="ستظهر هنا القراءات الذاتية وقراءات العيادة" /></div>;
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* latest reading hero + form */}
+      <div className="grid gap-5 xl:grid-cols-[1fr_1.2fr]">
+        <Reveal>
+          <div className="card pattern-cross relative h-full overflow-hidden p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-bold text-ink/45">آخر قراءة {latest && <span className="num">· {timeAgo(latest.recordedAt)}</span>}</p>
+              {latest && <Tag tone={latest.source === "self" ? "sea" : "pine"}>{latest.source === "self" ? "قياس ذاتي" : "قياس العيادة"}</Tag>}
+            </div>
+            {latest ? (
+              <>
+                <div className="mt-3 flex items-end gap-4">
+                  <div>
+                    <p className="num font-display text-5xl font-bold leading-none text-ink" dir="ltr">
+                      {latest.bpSys ?? "—"}<span className="text-2xl text-ink/40">/</span>{latest.bpDia ?? "—"}
+                    </p>
+                    <p className="mt-1 text-[10px] font-bold text-ink/40">ضغط الدم — ملم زئبق</p>
+                  </div>
+                  {status && (
+                    <span className={cx("mb-1 flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-bold", status.cls)}>
+                      <span className={cx("h-1.5 w-1.5 rounded-full", status.dot, latest.flagged && "pulse-dot")} /> {status.label}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {[
+                    { ic: <IcHeartPulse size={15} />, l: "النبض", v: latest.hr, u: "/د" },
+                    { ic: <IcScale size={15} />, l: "الوزن", v: latest.weight, u: "كغ" },
+                    { ic: <IcDrop size={15} />, l: "السكر", v: latest.glucose, u: "مج/دل" },
+                    { ic: <IcPulse size={15} />, l: "الأكسجين", v: latest.spo2, u: "٪" },
+                  ].map((c) => (
+                    <div key={c.l} className={cx("rounded-xl border px-3 py-2.5 transition hover:-translate-y-0.5", c.v === undefined ? "border-line/60 bg-mist/30" : "border-line bg-white shadow-sm")}>
+                      <span className="flex items-center gap-1.5 text-[10px] font-bold text-ink/45">{c.ic} {c.l}</span>
+                      <p className="num mt-1 text-lg font-bold text-ink" dir="ltr">{c.v ?? "—"}<span className="text-[10px] font-normal text-ink/40"> {c.v !== undefined ? c.u : ""}</span></p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="mt-8 text-center text-xs text-ink/40">لا قياسات بعد — سجّل أول قراءة من النموذج المجاور</p>
+            )}
+          </div>
+        </Reveal>
+
+        {isSelf && (
+          <Reveal delay={80}>
+            <form onSubmit={submit} className="card h-full p-5">
+              <h3 className="font-display flex items-center gap-2 text-sm font-bold text-ink"><IcPlus size={16} className="text-pine-600" /> سجّل قياس اليوم</h3>
+              <p className="mt-0.5 text-[10px] text-ink/40">القراءات خارج النطاق تُشعر طبيبك المعالج فورًا</p>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {([["bpSys", "الانقباضي"], ["bpDia", "الانبساطي"], ["hr", "النبض"], ["weight", "الوزن"], ["glucose", "السكر"]] as const).map(([k, l]) => (
+                  <div key={k}>
+                    <label className="field-label">{l}</label>
+                    <input type="number" inputMode="decimal" className="field num py-2 text-xs" placeholder="—"
+                      value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+                  </div>
+                ))}
+              </div>
+              {err && <p className="anim-scale mt-3 rounded-lg bg-clay-50 px-3.5 py-2.5 text-xs font-semibold text-clay-700">{err}</p>}
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <p className="num text-[10px] text-ink/35">{fmtClock(new Date().toISOString())} الآن — وقت مناسب للقياس</p>
+                <Btn type="submit" loading={busy} variant="soft"><IcHeartPulse size={15} /> حفظ القياس</Btn>
+              </div>
+            </form>
+          </Reveal>
+        )}
+      </div>
+
+      {/* charts */}
+      {asc.length >= 2 && (
+        <>
+          <Reveal delay={120}>
+            <div className="card p-5">
+              <h3 className="font-display mb-4 text-sm font-bold text-ink">ضغط الدم عبر الزمن</h3>
+              <VitalsChart labels={labels} unit="ملم" flagged={flags}
+                band={{ lo: 90, hi: 140, label: "النطاق الآمن (انقباضي)" }}
+                series={[
+                  { key: "sys", label: "الانقباضي", color: "#14654c", values: col("bpSys") },
+                  { key: "dia", label: "الانبساطي", color: "#2f7fa3", values: col("bpDia") },
+                ]} />
+            </div>
+          </Reveal>
+          <div className="grid gap-5 xl:grid-cols-2">
+            <Reveal delay={160}>
+              <div className="card p-5">
+                <h3 className="font-display mb-4 text-sm font-bold text-ink">النبض</h3>
+                <VitalsChart labels={labels} unit="نبضة/د" height={180}
+                  band={{ lo: 60, hi: 100, label: "طبيعي" }}
+                  series={[{ key: "hr", label: "النبض", color: "#e05b45", values: col("hr") }]} />
+              </div>
+            </Reveal>
+            <Reveal delay={200}>
+              <div className="card p-5">
+                <h3 className="font-display mb-4 text-sm font-bold text-ink">الوزن</h3>
+                <VitalsChart labels={labels} unit="كغ" height={180}
+                  series={[{ key: "w", label: "الوزن", color: "#dfa32f", values: col("weight") }]} />
+              </div>
+            </Reveal>
+          </div>
+          {hasGlucose && (
+            <Reveal delay={220}>
+              <div className="card p-5">
+                <h3 className="font-display mb-4 text-sm font-bold text-ink">سكر الدم الصيامي</h3>
+                <VitalsChart labels={labels} unit="مج/دل"
+                  band={{ lo: 70, hi: 140, label: "النطاق المستهدف" }}
+                  series={[{ key: "g", label: "السكر", color: "#7a4fa3", values: col("glucose") }]} />
+              </div>
+            </Reveal>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /* ================= page ================= */
 
 export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route) => void }) {
@@ -202,6 +369,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
   const [rxs, setRxs] = useState<Prescription[]>([]);
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [staff, setStaff] = useState<StaffInfo[]>([]);
+  const [vitals, setVitals] = useState<VitalsLog[]>([]);
   const [tab, setTab] = useState<Tab>("overview");
   const [editing, setEditing] = useState(false);
   const [addingRecord, setAddingRecord] = useState(false);
@@ -214,12 +382,12 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
 
   const reload = () => {
     setLoading(true);
-    Promise.all([api.listPatients(), api.listRecords(id), api.listPrescriptions(), api.listAppointments(), api.listStaff()])
-      .then(([ps, rs, rx, ap, st]) => {
+    Promise.all([api.listPatients(), api.listRecords(id), api.listPrescriptions(), api.listAppointments(), api.listStaff(), api.listVitals(id)])
+      .then(([ps, rs, rx, ap, st, vt]) => {
         setPatient(ps.find((p) => p.id === id) ?? null);
         setRecords(rs); setRxs(rx.filter((r) => r.patientId === id));
         setAppts(ap.filter((a) => a.patientId === id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)));
-        setStaff(st); setLoading(false);
+        setStaff(st); setVitals(vt); setLoading(false);
       })
       .catch(() => setLoading(false));
   };
@@ -237,6 +405,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
 
   const TABS: { key: Tab; label: string; count: number }[] = [
     { key: "overview", label: "نظرة عامة", count: 0 },
+    { key: "vitals", label: "قياساتي", count: vitals.length },
     { key: "records", label: "السجلات الطبية", count: records.length },
     { key: "rx", label: "الوصفات", count: rxs.length },
     { key: "appts", label: "المواعيد", count: appts.length },
@@ -355,6 +524,10 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
           <SafetyCard patient={patient} rxs={rxs} />
         </Reveal>
         </div>
+      )}
+
+      {tab === "vitals" && (
+        <VitalsTab patient={patient} vitals={vitals} isSelf={user!.role === "patient" && patient.userId === user!.id} onAdded={() => void reload()} />
       )}
 
       {tab === "records" && (

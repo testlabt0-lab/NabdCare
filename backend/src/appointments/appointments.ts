@@ -4,9 +4,9 @@
  */
 import {
   Body, ConflictException, BadRequestException, Controller, ForbiddenException,
-  Get, NotFoundException, Param, Patch, Post, UseGuards, UseInterceptors,
+  Get, NotFoundException, Param, Patch, Post, Query, UseGuards, UseInterceptors,
 } from "@nestjs/common";
-import { IsDateString, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
 import { ApptStatus, Role, Severity } from "@prisma/client";
 import {
   AuditInterceptor, AuditService, CurrentUser, JwtPayload, PrismaService,

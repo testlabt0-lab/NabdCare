@@ -10,6 +10,7 @@ import { ApiError } from "./sim";
 import type {
   User, Patient, Appointment, ApptStatus, Message, Prescription,
   MedicalRecord, AuditEntry, AppNotification, Settings, MedItem, Role,
+  SlotInfo, DayAvailability, VitalsLog,
 } from "./types";
 import type { ConversationView } from "./sim";
 
@@ -283,6 +284,33 @@ export async function markConversationRead(): Promise<void> {
 
 export async function simulateDoctorReply(): Promise<Message> {
   throw new ApiError("في الوضع الحي تأتي الردود من الأطباء فعليًا عبر المقبس اللحظي");
+}
+
+/* ---- availability & slots ---- */
+
+export async function listSlots(doctorId: string, date: string): Promise<SlotInfo[]> {
+  const qs = new URLSearchParams({ doctorId, date });
+  return http<SlotInfo[]>(`/appointments/slots?${qs.toString()}`);
+}
+
+export async function doctorAvailability(doctorId: string, days = 10): Promise<DayAvailability[]> {
+  const qs = new URLSearchParams({ doctorId, days: String(days) });
+  return http<DayAvailability[]>(`/appointments/availability?${qs.toString()}`);
+}
+
+/* ---- vitals (real endpoints: GET/POST /vitals) ---- */
+
+export async function listVitals(patientId?: string): Promise<VitalsLog[]> {
+  const qs = patientId ? `?patientId=${encodeURIComponent(patientId)}` : "";
+  const rows = await http<any[]>(`/vitals${qs}`);
+  return rows.map((r) => ({ ...r, recordedAt: r.recordedAt as string }));
+}
+
+export async function addVital(data: {
+  bpSys?: number; bpDia?: number; hr?: number; weight?: number; glucose?: number; spo2?: number; temp?: number;
+  notes?: string; patientId?: string; source?: "clinic" | "self";
+}): Promise<{ reading: VitalsLog; alert?: string }> {
+  return http<{ reading: VitalsLog; alert?: string }>("/vitals", { method: "POST", body: data });
 }
 
 /* ---- drug interactions (real endpoint: GET /interactions/check) ---- */

@@ -6,8 +6,9 @@ import { getDB, persist, resetDB, loadSession, saveSession } from "./db";
 import type {
   User, Patient, Appointment, ApptStatus, Conversation, Message, Prescription,
   MedicalRecord, AuditEntry, AppNotification, Settings, DB, Session, MedItem, Role,
+  SlotInfo, DayAvailability, VitalsLog,
 } from "./types";
-import { delay, hash, uid } from "./utils";
+import { addDaysISO, delay, hash, todayISO, uid } from "./utils";
 import { evaluateInteractions, type InteractionResult } from "./interactions";
 
 export class ApiError extends Error {}
@@ -414,6 +415,152 @@ export async function tableStats(): Promise<{ table: string; count: number }[]> 
     { table: "الرسائل", count: db.messages.length },
     { table: "سجل التدقيق", count: db.audit.length },
   ];
+}
+
+/* ================= availability & slots ================= */
+
+const SLOT_TIMES: string[] = [];
+for (let h = 8; h < 20; h++) for (const m of ["00", "30"]) SLOT_TIMES.push(`${String(h).padStart(2, "0")}:${m}`);
+const BREAK_SLOTS = new Set(["13:00", "13:30"]);
+const DAY_TOTAL = SLOT_TIMES.length - BREAK_SLOTS.size;
+
+function nowHM(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** 30-min slots 08:00–20:00, break 13:00–14:00, Fridays closed */
+export async function listSlots(doctorId: string, date: string): Promise<SlotInfo[]> {
+  requireAuth();
+  await delay(240);
+  const db = getDB();
+  const closed = new Date(date + "T12:00:00").getDay() === 5; // Friday
+  const booked = new Set(
+    db.appointments
+      .filter((a) => a.doctorId === doctorId && a.date === date && a.status !== "cancelled")
+      .map((a) => a.time)
+  );
+  const today = todayISO();
+  const hm = nowHM();
+  return SLOT_TIMES.map((time) => {
+    let status: SlotInfo["status"];
+    if (closed) status = "closed";
+    else if (BREAK_SLOTS.has(time)) status = "break";
+    else if (booked.has(time)) status = "booked";
+    else if (date < today || (date === today && time <= hm)) status = "past";
+    else status = "open";
+    return { time, status };
+  });
+}
+
+export async function doctorAvailability(doctorId: string, days = 10): Promise<DayAvailability[]> {
+  requireAuth();
+  await delay(200);
+  const db = getDB();
+  const today = todayISO();
+  const hm = nowHM();
+  const out: DayAvailability[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDaysISO(i);
+    const closed = new Date(date + "T12:00:00").getDay() === 5;
+    const booked = new Set(
+      db.appointments
+        .filter((a) => a.doctorId === doctorId && a.date === date && a.status !== "cancelled")
+        .map((a) => a.time)
+    );
+    const openTimes = SLOT_TIMES.filter(
+      (t) => !closed && !BREAK_SLOTS.has(t) && !booked.has(t) && !(date < today) && !(date === today && t <= hm)
+    );
+    out.push({ date, open: openTimes.length, total: DAY_TOTAL, firstOpen: openTimes[0], closed });
+  }
+  return out;
+}
+
+/* ================= vitals ================= */
+
+export async function listVitals(patientId?: string): Promise<VitalsLog[]> {
+  const u = requireAuth();
+  await delay(220);
+  const db = getDB();
+  db.vitalsLogs ??= [];
+  let pid = patientId;
+  if (u.role === "patient") {
+    const mine = db.patients.find((p) => p.userId === u.id);
+    pid = mine?.id;
+    if (!pid) return [];
+  }
+  return db.vitalsLogs
+    .filter((v) => !pid || v.patientId === pid)
+    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+}
+
+const inRange = (v: number | undefined, lo: number, hi: number) => v === undefined || (v >= lo && v <= hi);
+
+export async function addVital(data: {
+  bpSys?: number; bpDia?: number; hr?: number; weight?: number; glucose?: number; spo2?: number; temp?: number;
+  notes?: string; patientId?: string; source?: "clinic" | "self";
+}): Promise<{ reading: VitalsLog; alert?: string }> {
+  const u = requireAuth();
+  await delay(420);
+  const db = getDB();
+  db.vitalsLogs ??= [];
+
+  let patientId = data.patientId;
+  if (u.role === "patient") {
+    const mine = db.patients.find((p) => p.userId === u.id);
+    if (!mine) throw new ApiError("لا يوجد ملف مريض مرتبط بحسابك");
+    patientId = mine.id;
+  } else if (!patientId) {
+    throw new ApiError("حدد المريض أولًا");
+  }
+  const patient = db.patients.find((p) => p.id === patientId);
+  if (!patient) throw new ApiError("المريض غير موجود");
+
+  // clinical plausibility validation
+  if (!inRange(data.bpSys, 60, 260)) throw new ApiError("الضغط الانقباضي يجب أن يكون بين 60 و260");
+  if (!inRange(data.bpDia, 30, 160)) throw new ApiError("الضغط الانبساطي يجب أن يكون بين 30 و160");
+  if (!inRange(data.hr, 25, 220)) throw new ApiError("النبض يجب أن يكون بين 25 و220");
+  if (!inRange(data.weight, 2, 300)) throw new ApiError("الوزن يجب أن يكون بين 2 و300 كغ");
+  if (!inRange(data.glucose, 20, 600)) throw new ApiError("السكر يجب أن يكون بين 20 و600");
+  if (!inRange(data.spo2, 50, 100)) throw new ApiError("الأكسجين يجب أن يكون بين 50 و100٪");
+  if (!inRange(data.temp, 30, 43)) throw new ApiError("الحرارة يجب أن تكون بين 30 و43°");
+  if ([data.bpSys, data.bpDia, data.hr, data.weight, data.glucose, data.spo2, data.temp].every((x) => x === undefined)) {
+    throw new ApiError("أدخل قياسًا واحدًا على الأقل");
+  }
+
+  // danger detection
+  const alerts: string[] = [];
+  if (data.bpSys !== undefined && data.bpDia !== undefined) {
+    if (data.bpSys >= 180 || data.bpDia >= 110) alerts.push(`أزمة ضغط ${data.bpSys}/${data.bpDia} — توجه للطوارئ فورًا`);
+    else if (data.bpSys >= 160 || data.bpDia >= 100) alerts.push(`ضغط مرتفع ${data.bpSys}/${data.bpDia} — فوق النطاق الآمن`);
+    else if (data.bpSys < 90) alerts.push(`ضغط منخفض ${data.bpSys}/${data.bpDia} — راقب الدوخة والإغماء`);
+  }
+  if (data.hr !== undefined && (data.hr > 120 || data.hr < 45)) alerts.push(`نبض خارج النطاق (${data.hr}/د)`);
+  if (data.glucose !== undefined) {
+    if (data.glucose > 300) alerts.push(`سكر مرتفع جدًا ${data.glucose} — راجع الجرعة`);
+    else if (data.glucose < 70) alerts.push(`هبوط سكر ${data.glucose} — تناول سكرًا سريعًا فورًا`);
+  }
+  if (data.spo2 !== undefined && data.spo2 < 92) alerts.push(`تشبع أكسجين منخفض ${data.spo2}٪`);
+
+  const reading: VitalsLog = {
+    id: uid("v"), patientId, source: data.source ?? (u.role === "patient" ? "self" : "clinic"),
+    recordedAt: new Date().toISOString(),
+    bpSys: data.bpSys, bpDia: data.bpDia, hr: data.hr, weight: data.weight,
+    glucose: data.glucose, spo2: data.spo2, temp: data.temp, notes: data.notes,
+    flagged: alerts.length > 0, alertText: alerts[0],
+  };
+  db.vitalsLogs.push(reading);
+
+  if (alerts.length > 0) {
+    const severe = alerts[0].includes("أزمة") || alerts[0].includes("فورًا");
+    auditPush(db, u.id, u.name, "قراءة حيوية خارج النطاق", `${patient.name} — ${alerts.join("؛ ")}`, severe ? "critical" : "warning");
+    // route alert to the patient's attending doctor
+    const lastAppt = [...db.appointments].filter((a) => a.patientId === patientId).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+    const doctorId = lastAppt?.doctorId ?? db.users.find((x) => x.role === "doctor")?.id;
+    if (doctorId) notifyPush(db, doctorId, "system", `تنبيه: ${patient.name} — ${alerts[0]}`);
+  }
+  persist();
+  return { reading, alert: alerts[0] };
 }
 
 /* ================= drug interaction checker ================= */

@@ -1,7 +1,7 @@
 import type { DB, User, Patient, Appointment, Conversation, Message, Prescription, MedicalRecord, AuditEntry, AppNotification } from "./types";
 import { addDaysISO, todayISO, uid, hash } from "./utils";
 
-const DB_KEY = "nabd_db_v1";
+const DB_KEY = "nabd_db_v2";
 const SESSION_KEY = "nabd_session_v1";
 
 let cache: DB | null = null;
@@ -29,6 +29,7 @@ export function getDB(): DB {
     const raw = localStorage.getItem(DB_KEY);
     if (raw) {
       cache = JSON.parse(raw) as DB;
+      if (!cache.vitalsLogs) cache.vitalsLogs = []; // schema evolution guard
       return cache;
     }
   } catch {
@@ -215,8 +216,51 @@ function seed(): DB {
     { id: uid("n"), userId: "u_admin", kind: "system", text: "اكتمل النسخ الاحتياطي التلقائي بنجاح", at: hoursAgo(12), read: false },
   ];
 
+  /* ---- self-reported vitals (last two weeks) ---- */
+  const dt = (d: number, h: number, m = 0) => {
+    const x = new Date();
+    x.setDate(x.getDate() - d);
+    x.setHours(h, m, 0, 0);
+    return x.toISOString();
+  };
+  const VL = (
+    id: string, patientId: string, d: number, h: number,
+    sys: number, dia: number, hr: number, weight: number,
+    glucose?: number, flagged?: boolean, alertText?: string
+  ) => ({ id, patientId, source: "self" as const, recordedAt: dt(d, h), bpSys: sys, bpDia: dia, hr, weight, glucose, flagged, alertText });
+
+  const vitalsLogs = [
+    // مريم — ضغط يهبط تدريجيًا مع العلاج، أول قراءة خارج النطاق
+    VL("v1", "p1", 13, 8, 152, 96, 84, 71, undefined, true, "ضغط مرتفع 152/96 — فوق النطاق الآمن"),
+    VL("v2", "p1", 13, 20, 148, 94, 80, 71),
+    VL("v3", "p1", 11, 8, 146, 92, 78, 70.5),
+    VL("v4", "p1", 11, 20, 143, 90, 76, 70.5),
+    VL("v5", "p1", 9, 8, 141, 89, 79, 70),
+    VL("v6", "p1", 9, 20, 138, 88, 75, 70),
+    VL("v7", "p1", 7, 8, 137, 86, 74, 69.5),
+    VL("v8", "p1", 5, 8, 135, 86, 77, 69.5),
+    VL("v9", "p1", 5, 20, 133, 84, 73, 69),
+    VL("v10", "p1", 3, 8, 131, 84, 72, 69),
+    VL("v11", "p1", 1, 8, 129, 83, 74, 68.5),
+    VL("v12", "p1", 0, 8, 127, 82, 72, 68.5),
+    // محمد — سكر صيامي يتحسن، أول قراءة حرجة
+    VL("v13", "p2", 12, 7, 134, 86, 70, 91, 214, true, "سكر صيامي 214 — مرتفع جدًا، راجع الجرعة"),
+    VL("v14", "p2", 10, 7, 132, 85, 72, 90.5, 186),
+    VL("v15", "p2", 8, 7, 130, 84, 69, 90, 168),
+    VL("v16", "p2", 6, 7, 131, 85, 71, 90, 155),
+    VL("v17", "p2", 4, 7, 129, 83, 70, 89.5, 149),
+    VL("v18", "p2", 2, 7, 128, 83, 68, 89, 142),
+    VL("v19", "p2", 0, 7, 127, 82, 69, 89, 138),
+    // عبدالله — قياسات قلبية مستقرة
+    VL("v20", "p4", 6, 9, 128, 80, 64, 82),
+    VL("v21", "p4", 4, 9, 126, 79, 66, 82),
+    VL("v22", "p4", 2, 9, 130, 81, 63, 81.5),
+    VL("v23", "p4", 0, 9, 127, 80, 65, 81.5),
+  ];
+
   return {
     users, patients, appointments, conversations, messages, prescriptions, records, audit, notifications,
     settings: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true },
+    vitalsLogs,
   };
 }

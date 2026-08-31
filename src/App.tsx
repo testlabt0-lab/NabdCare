@@ -17,10 +17,11 @@ import Architecture from "./pages/Architecture";
 import Frameworks from "./pages/Frameworks";
 import ApiExplorer from "./pages/ApiExplorer";
 import Roadmap from "./pages/Roadmap";
+import Booking from "./pages/Booking";
 
 const ACCESS: Record<Role, Page[]> = {
   doctor: ["dashboard", "patients", "patient", "appointments", "messages", "prescriptions", "audit", "architecture", "frameworks", "api", "roadmap"],
-  patient: ["dashboard", "appointments", "messages", "prescriptions", "profile", "patient", "architecture", "frameworks", "api", "roadmap"],
+  patient: ["dashboard", "appointments", "booking", "messages", "prescriptions", "profile", "patient", "architecture", "frameworks", "api", "roadmap"],
   admin: ["dashboard", "patients", "patient", "appointments", "prescriptions", "admin", "audit", "architecture", "frameworks", "api", "roadmap"],
 };
 
@@ -71,6 +72,7 @@ function Shell() {
       case "patients": return <Patients nav={setRoute} />;
       case "patient": return <PatientProfile id={r.param ?? ""} nav={setRoute} />;
       case "appointments": return <Appointments param={r.param} nav={setRoute} />;
+      case "booking": return <Booking nav={setRoute} />;
       case "messages": return <Messages param={r.param} nav={setRoute} />;
       case "prescriptions": return <Prescriptions />;
       case "admin": return <Admin />;
