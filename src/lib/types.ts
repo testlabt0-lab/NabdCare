@@ -98,6 +98,21 @@ export interface MedicalRecord {
   notes?: string;
 }
 
+export interface VitalsLog {
+  id: string;
+  patientId: string;
+  source: "clinic" | "self";
+  recordedAt: string; // ISO datetime
+  bpSys?: number;
+  bpDia?: number;
+  hr?: number;
+  temp?: number;
+  weight?: number;
+  glucose?: number;
+  spo2?: number;
+  notes?: string;
+}
+
 export type AuditSeverity = "info" | "warning" | "critical";
 
 export interface AuditEntry {
@@ -137,6 +152,7 @@ export interface DB {
   audit: AuditEntry[];
   notifications: AppNotification[];
   settings: Settings;
+  vitalsLogs: VitalsLog[];
 }
 
 export interface Session {
