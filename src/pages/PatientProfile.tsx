@@ -7,7 +7,162 @@ import { RECORD_TYPES } from "../lib/types";
 import { ageOf, cx, fmtClock, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, StatusBadge, Tag, useToast } from "../components/ui";
 import VitalsChart from "../components/VitalsChart";
-import { IcAlert, IcCalendar, IcChat, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcUser } from "../components/icons";
+import { IcAlert, IcCalendar, IcChat, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPrinter, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcUser, IcX } from "../components/icons";
+
+/* ================= printable medical report ================= */
+
+function PrintReport({ patient, rxs, records, vitals, doctorName, onClose }: {
+  patient: Patient; rxs: Prescription[]; records: MedicalRecord[]; vitals: VitalsLog[];
+  doctorName: (id: string) => string; onClose: () => void;
+}) {
+  const { privacy } = useAuth();
+  const active = rxs.filter((r) => r.status === "active");
+  const latest = vitals[0];
+  const shownRecords = records.slice(0, 4);
+  const now = new Date();
+
+  const Field = ({ l, v }: { l: string; v: string }) => (
+    <div className="border-b border-line/70 py-2">
+      <p className="text-[10px] font-bold text-ink/40">{l}</p>
+      <p className="mt-0.5 text-sm font-bold text-ink">{v}</p>
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[75] overflow-y-auto bg-pine-950/70 p-4 backdrop-blur-sm lg:p-8">
+      <div className="anim-scale mx-auto max-w-3xl">
+        <div className="print-area overflow-hidden rounded-xl bg-white shadow-2xl">
+          {/* letterhead */}
+          <div className="pattern-cross flex items-center justify-between bg-pine-950 px-8 py-6 text-white">
+            <div className="flex items-center gap-3.5">
+              <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-pine-800 text-pine-300"><IcPulse size={26} /></span>
+              <div>
+                <p className="font-display text-2xl font-bold leading-7">نَبض — التقرير الطبي</p>
+                <p className="text-[11px] text-pine-300">عيادة نَبض التخصصية · الرياض · 920012345 · nabd.health</p>
+              </div>
+            </div>
+            <div className="text-end">
+              <p className="font-display text-sm font-bold text-pine-300">ملخّص الحالة</p>
+              <p className="num text-[11px] text-pine-200/80">{now.toISOString().slice(0, 10)}</p>
+            </div>
+          </div>
+
+          <div className="space-y-6 px-8 py-6">
+            {/* patient */}
+            <section>
+              <h3 className="font-display mb-3 border-s-4 border-pine-600 ps-3 text-base font-bold text-ink">بيانات المريض</h3>
+              <div className="grid grid-cols-2 gap-x-8 sm:grid-cols-3">
+                <Field l="الاسم" v={privacy ? patient.name[0] + ". " + patient.name.split(" ").pop() : patient.name} />
+                <Field l="العمر / الجنس" v={`${ageOf(patient.birthDate)} سنة · ${patient.gender === "female" ? "أنثى" : "ذكر"}`} />
+                <Field l="فصيلة الدم" v={patient.bloodType} />
+                <Field l="رقم الجوال" v={patient.phone} />
+                <Field l="المدينة" v={patient.city} />
+                <Field l="التأمين" v={patient.insurance} />
+              </div>
+            </section>
+
+            {/* alerts */}
+            {(patient.allergies.length > 0 || patient.chronic.length > 0) && (
+              <section>
+                <h3 className="font-display mb-3 border-s-4 border-clay-500 ps-3 text-base font-bold text-ink">تنبيهات سريرية</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-clay-500/30 bg-clay-50 p-4">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-clay-700"><IcAlert size={14} /> الحساسية</p>
+                    <p className="mt-1.5 text-sm font-bold text-ink">{patient.allergies.length ? patient.allergies.join("، ") : "لا توجد"}</p>
+                  </div>
+                  <div className="rounded-xl border border-honey-500/40 bg-honey-50 p-4">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-honey-700"><IcHeartPulse size={14} /> أمراض مزمنة</p>
+                    <p className="mt-1.5 text-sm font-bold text-ink">{patient.chronic.length ? patient.chronic.join("، ") : "لا توجد"}</p>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* active prescriptions */}
+            <section>
+              <h3 className="font-display mb-3 border-s-4 border-honey-500 ps-3 text-base font-bold text-ink">الخطة العلاجية السارية</h3>
+              {active.length === 0 ? (
+                <p className="rounded-lg bg-mist px-4 py-3 text-xs text-ink/50">لا مستحضرات نشطة حاليًا</p>
+              ) : (
+                <div className="overflow-hidden rounded-xl border border-line">
+                  {active.flatMap((r) => r.items.map((it, i) => (
+                    <div key={r.id + i} className="flex items-center gap-3 border-b border-line/60 px-4 py-2.5 text-xs last:border-0">
+                      <IcPill size={14} className="shrink-0 text-pine-600" />
+                      <p className="flex-1"><b>{it.name}</b> — {it.dose} · {it.frequency} · {it.duration}</p>
+                      <span className="text-[10px] text-ink/40">{r.diagnosis}</span>
+                    </div>
+                  )))}
+                </div>
+              )}
+            </section>
+
+            {/* latest vitals */}
+            {latest && (
+              <section>
+                <h3 className="font-display mb-3 border-s-4 border-sea-500 ps-3 text-base font-bold text-ink">أحدث القياسات الحيوية</h3>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    ["الضغط", latest.bpSys !== undefined ? `${latest.bpSys}/${latest.bpDia}` : "—"],
+                    ["النبض", latest.hr !== undefined ? `${latest.hr} /د` : "—"],
+                    ["السكر", latest.glucose !== undefined ? `${latest.glucose} مج/دل` : "—"],
+                    ["الوزن", latest.weight !== undefined ? `${latest.weight} كغ` : "—"],
+                  ].map(([l, v]) => (
+                    <div key={l} className="rounded-xl border border-line bg-mist/40 px-3.5 py-3 text-center">
+                      <p className="text-[10px] font-bold text-ink/40">{l}</p>
+                      <p className="num mt-1 text-base font-bold text-ink" dir="ltr">{v}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="num mt-1.5 text-[10px] text-ink/40">سُجلت {fmtClock(latest.recordedAt)} · {latest.source === "self" ? "قياس ذاتي من المريض" : "قياس عيادي"}</p>
+              </section>
+            )}
+
+            {/* recent encounters */}
+            <section>
+              <h3 className="font-display mb-3 border-s-4 border-pine-600 ps-3 text-base font-bold text-ink">آخر الزيارات</h3>
+              {shownRecords.length === 0 ? (
+                <p className="rounded-lg bg-mist px-4 py-3 text-xs text-ink/50">لا زيارات مسجلة</p>
+              ) : (
+                <div className="space-y-2">
+                  {shownRecords.map((r) => (
+                    <div key={r.id} className="flex items-start gap-3 rounded-lg border border-line/70 px-4 py-2.5 text-xs">
+                      <span className="num mt-0.5 w-20 shrink-0 font-bold text-pine-700">{fmtDateShort(r.date)}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-ink">{r.diagnosis}</p>
+                        <p className="text-[11px] text-ink/50">{r.type} · {doctorName(r.doctorId)}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* signatures */}
+          <div className="grid grid-cols-2 gap-10 border-t border-line px-8 py-6 text-xs">
+            <div>
+              <p className="mb-8 font-bold text-ink/50">توقيع الطبيب المعالج</p>
+              <div className="border-t-2 border-dashed border-ink/30 pt-1.5 text-[10px] text-ink/40">الاسم والختم</div>
+            </div>
+            <div>
+              <p className="mb-8 font-bold text-ink/50">توقيع المريض / ولي الأمر</p>
+              <div className="border-t-2 border-dashed border-ink/30 pt-1.5 text-[10px] text-ink/40">أقرّ باستلام نسخة من هذا التقرير</div>
+            </div>
+          </div>
+          <p className="border-t border-line/60 bg-mist/50 px-8 py-3 text-center text-[10px] text-ink/40">
+            أُنشئ هذا التقرير إلكترونيًا من منصة نَبض في {now.toLocaleString("ar-u-nu-latn")} — تُعتمد النسخة المطبوعة بعد التوقيع والختم
+          </p>
+        </div>
+
+        {/* actions */}
+        <div className="no-print mt-4 flex justify-center gap-2 pb-4">
+          <Btn variant="ghost" className="bg-white/10 text-white hover:bg-white/20" onClick={onClose}><IcX size={15} /> إغلاق</Btn>
+          <Btn onClick={() => window.print()}><IcPrinter size={15} /> طباعة / حفظ PDF</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
 import { SEVERITY_META, type InteractionResult } from "../lib/api";
 import type { Route } from "../components/Layout";
 import { PatientForm, type PatientDraft } from "./Patients";
@@ -373,6 +528,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
   const [tab, setTab] = useState<Tab>("overview");
   const [editing, setEditing] = useState(false);
   const [addingRecord, setAddingRecord] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const doctorName = useMemo(() => {
@@ -449,6 +605,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Btn variant="outline" onClick={() => setReportOpen(true)}><IcPrinter size={15} /> تقرير للطباعة</Btn>
               {canMessage && <Btn variant="outline" onClick={startChat}><IcChat size={15} /> مراسلة</Btn>}
               {canEdit && (
                 <>
@@ -632,6 +789,17 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
         <Modal title="سجل زيارة جديد" subtitle={privacy ? "مريض — وضع الخصوصية" : patient.name} onClose={() => setAddingRecord(false)} wide>
           <RecordModal patientId={patient.id} onClose={() => setAddingRecord(false)} onDone={() => { setAddingRecord(false); void reload(); }} />
         </Modal>
+      )}
+
+      {reportOpen && (
+        <PrintReport
+          patient={patient}
+          rxs={rxs}
+          records={records}
+          vitals={vitals}
+          doctorName={doctorName}
+          onClose={() => setReportOpen(false)}
+        />
       )}
     </div>
   );

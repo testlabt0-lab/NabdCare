@@ -5,7 +5,97 @@ import { ApiError, DRUG_DB, SEVERITY_META, type InteractionResult, type StaffInf
 import type { MedItem, Patient, Prescription } from "../lib/types";
 import { cx, fmtDate, fmtClock } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, SkeletonRows, Tag, useToast } from "../components/ui";
-import { IcAlert, IcCheck, IcCopy, IcInfo, IcPill, IcPlus, IcSearch, IcShieldCheck, IcTrash } from "../components/icons";
+import QRCode from "../components/QRCode";
+import { IcAlert, IcCheck, IcCopy, IcInfo, IcPill, IcPlus, IcPrinter, IcPulse, IcQr, IcSearch, IcShieldCheck, IcTrash, IcX } from "../components/icons";
+
+/* ================= pharmacy card (QR e-prescription) ================= */
+
+/** Compact payload that fits a v5 QR (≤106 bytes) — trims meds list on Arabic separators */
+function rxPayload(r: Prescription, pname: string, dname: string): string {
+  const enc = new TextEncoder();
+  const base = `NABD|${r.id}|${pname}|${dname}|${r.createdAt.slice(0, 10)}|`;
+  const medsAll = r.items.map((i) => `${i.name} ${i.dose}`).join("؛");
+  let meds = medsAll;
+  while (enc.encode(base + meds).length > 100 && meds.includes("؛")) {
+    meds = meds.slice(0, meds.lastIndexOf("؛"));
+  }
+  return base + meds;
+}
+
+function PharmacyCard({ r, pname, dname, onCopy, onClose }: {
+  r: Prescription; pname: string; dname: string; onCopy: () => void; onClose: () => void;
+}) {
+  const payload = rxPayload(r, pname, dname);
+  return (
+    <div className="anim-scale">
+      {/* printable sheet */}
+      <div className="print-area overflow-hidden rounded-xl border border-line bg-white">
+        <div className="pattern-cross flex items-center justify-between bg-pine-950 px-6 py-5 text-white">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-pine-800 text-pine-300"><IcPulse size={22} /></span>
+            <div>
+              <p className="font-display text-lg font-bold leading-6">نَبض — وصفة طبية إلكترونية</p>
+              <p className="text-[11px] text-pine-300">عيادة نَبض التخصصية · الرياض · 920012345</p>
+            </div>
+          </div>
+          <div className="text-end">
+            <p className="font-display text-3xl font-extrabold leading-7 text-pine-400">Rx</p>
+            <p className="num text-[10px] text-pine-300">{r.id.toUpperCase().slice(0, 12)}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4 border-b border-line px-6 py-4 text-xs">
+          <div><p className="text-[10px] font-bold text-ink/40">المريض</p><p className="mt-0.5 font-bold text-ink">{pname}</p></div>
+          <div><p className="text-[10px] font-bold text-ink/40">الطبيب المعالج</p><p className="mt-0.5 font-bold text-ink">{dname}</p></div>
+          <div><p className="text-[10px] font-bold text-ink/40">تاريخ الإصدار</p><p className="num mt-0.5 font-bold text-ink">{r.createdAt.slice(0, 10)}</p></div>
+        </div>
+
+        <div className="px-6 py-4">
+          <p className="text-xs"><b className="text-ink/50">التشخيص:</b> <b className="text-ink">{r.diagnosis}</b></p>
+          <table className="mt-3 w-full text-xs">
+            <thead>
+              <tr className="border-b-2 border-pine-900 text-[10px] text-ink/45">
+                <th className="pb-2 text-start font-bold">المستحضر</th>
+                <th className="pb-2 text-start font-bold">الجرعة</th>
+                <th className="pb-2 text-start font-bold">التكرار</th>
+                <th className="pb-2 text-start font-bold">المدة</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.items.map((it, i) => (
+                <tr key={i} className="border-b border-line/70">
+                  <td className="py-2.5 font-bold text-ink">{it.name}</td>
+                  <td className="py-2.5 text-ink/65">{it.dose}</td>
+                  <td className="py-2.5 text-ink/65">{it.frequency}</td>
+                  <td className="py-2.5 text-ink/65">{it.duration}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {r.notes && <p className="mt-3 rounded-lg bg-honey-50 px-3.5 py-2.5 text-[11px] leading-5 text-honey-700"><b>تعليمات:</b> {r.notes}</p>}
+        </div>
+
+        <div className="flex items-center gap-5 border-t-2 border-dashed border-line px-6 py-5">
+          <div className="shrink-0 rounded-xl border-4 border-pine-950 p-1.5">
+            <QRCode text={payload} size={118} />
+          </div>
+          <div className="min-w-0 flex-1 text-xs">
+            <p className="flex items-center gap-1.5 font-bold text-pine-800"><IcShieldCheck size={15} /> امسح الرمز للتحقق من صحة الوصفة</p>
+            <p className="num mt-1 text-[11px] text-ink/50" dir="ltr">{payload}</p>
+            <p className="mt-2 text-[10px] leading-4 text-ink/40">تُصرف هذه الوصفة مرة واحدة من الصيدلية. رمز التحقق مرتبط بسجل الوصفة في قاعدة البيانات ويُبطل بعد الصرف.</p>
+          </div>
+        </div>
+      </div>
+
+      {/* actions (hidden on print) */}
+      <div className="no-print mt-4 flex justify-end gap-2">
+        <Btn variant="ghost" onClick={onClose}><IcX size={15} /> إغلاق</Btn>
+        <Btn variant="outline" onClick={onCopy}><IcCopy size={15} /> نسخ البيانات</Btn>
+        <Btn onClick={() => window.print()}><IcPrinter size={15} /> طباعة / PDF</Btn>
+      </div>
+    </div>
+  );
+}
 
 /* ================= safety panel (drug interactions) ================= */
 
@@ -213,6 +303,7 @@ export default function Prescriptions() {
   const [filter, setFilter] = useState<"all" | "active" | "completed">("all");
   const [creating, setCreating] = useState(false);
   const [detail, setDetail] = useState<Prescription | null>(null);
+  const [pharm, setPharm] = useState<Prescription | null>(null);
 
   const role = user!.role;
 
@@ -296,13 +387,20 @@ export default function Prescriptions() {
               const pt = pOf(r.patientId);
               return (
                 <Reveal key={r.id} delay={i * 60}>
-                  <button onClick={() => setDetail(r)}
-                    className="card group w-full p-5 text-start transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+                  <div role="button" tabIndex={0} onClick={() => setDetail(r)}
+                    onKeyDown={(e) => e.key === "Enter" && setDetail(r)}
+                    className="card group relative w-full cursor-pointer p-5 text-start transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
                     <div className="flex items-start justify-between gap-3">
                       <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-honey-50 text-honey-700 transition group-hover:bg-honey-500 group-hover:text-white">
                         <IcPill size={20} />
                       </span>
-                      <Tag tone={r.status === "active" ? "pine" : "mist"}>{r.status === "active" ? "سارية" : "مكتملة"}</Tag>
+                      <div className="flex items-center gap-2">
+                        <button title="بطاقة الصيدلية (QR)" onClick={(e) => { e.stopPropagation(); setPharm(r); }}
+                          className="rounded-lg border border-line bg-white p-2 text-ink/40 opacity-70 transition hover:scale-110 hover:border-pine-400 hover:text-pine-700 hover:opacity-100 group-hover:opacity-100">
+                          <IcQr size={16} />
+                        </button>
+                        <Tag tone={r.status === "active" ? "pine" : "mist"}>{r.status === "active" ? "سارية" : "مكتملة"}</Tag>
+                      </div>
                     </div>
                     <p className="mt-3 truncate text-sm font-bold text-ink">{r.diagnosis}</p>
                     <p className="mt-0.5 text-[11px] text-ink/45">
@@ -314,7 +412,7 @@ export default function Prescriptions() {
                       ))}
                       {r.items.length > 2 && <p className="text-[11px] font-semibold text-pine-600">+ {r.items.length - 2} مستحضرات أخرى</p>}
                     </div>
-                  </button>
+                  </div>
                 </Reveal>
               );
             })}
@@ -371,6 +469,7 @@ export default function Prescriptions() {
               )}
               <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
                 <Btn variant="outline" onClick={() => copyRx(detail)}><IcCopy size={15} /> نسخ</Btn>
+                <Btn variant="dark" onClick={() => setPharm(detail)}><IcQr size={15} /> بطاقة الصيدلية</Btn>
                 {role === "doctor" && detail.status === "active" && (
                   <Btn variant="soft" onClick={() => complete(detail)}><IcCheck size={15} /> إنهاء الوصفة</Btn>
                 )}
@@ -383,6 +482,18 @@ export default function Prescriptions() {
       {creating && (
         <Modal title="إصدار وصفة جديدة" subtitle="تُرسل إشعارات فورية للمريض وتُسجَّل في التدقيق" onClose={() => setCreating(false)} wide>
           <RxModal patients={patients} rxs={rxs ?? []} onClose={() => setCreating(false)} onDone={() => { setCreating(false); void reload(); }} />
+        </Modal>
+      )}
+
+      {pharm && (
+        <Modal title="بطاقة الصيدلية" subtitle="بطاقة صرف إلكترونية برمز تحقق قابل للمسح" onClose={() => setPharm(null)} wide>
+          <PharmacyCard
+            r={pharm}
+            pname={pOf(pharm.patientId)?.name ?? "مريض"}
+            dname={dOf(pharm.doctorId)}
+            onCopy={() => void copyRx(pharm)}
+            onClose={() => setPharm(null)}
+          />
         </Modal>
       )}
     </div>
