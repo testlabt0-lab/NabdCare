@@ -12,6 +12,7 @@ import type {
   MedicalRecord, AuditEntry, AppNotification, Settings, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
   HealthState, Channel, ChannelMessage, MedicalCase, Branch, LabOrder,
+  Invoice, Referral, InventoryItem,
 } from "./types";
 import type { ChannelView } from "./sim";
 import type { PatientInsight, WeeklyReport } from "./ai";
@@ -440,6 +441,61 @@ export async function reportLabOrder(
   values: Record<string, number | null>
 ): Promise<LabOrder> {
   return http<LabOrder>(`/labs/${id}/report`, { method: "POST", body: { values } });
+}
+
+/* ---- billing (real endpoints under /invoices) ---- */
+
+export async function listInvoices(): Promise<Invoice[]> {
+  return http<Invoice[]>("/invoices");
+}
+
+export async function createInvoice(payload: {
+  patientId: string; branchId?: string; items: { name: string; qty: number; price: number }[];
+  discount?: number; insurance?: string;
+}): Promise<Invoice> {
+  return http<Invoice>("/invoices", { method: "POST", body: payload });
+}
+
+export async function setInvoiceStatus(id: string, status: Invoice["status"]): Promise<void> {
+  await http<{ ok: boolean }>(`/invoices/${id}/status`, { method: "PATCH", body: { status } });
+}
+
+export async function submitClaim(id: string): Promise<void> {
+  await http<{ ok: boolean }>(`/invoices/${id}/claim`, { method: "POST" });
+}
+
+/* ---- referrals (real endpoints under /referrals) ---- */
+
+export async function listReferrals(): Promise<Referral[]> {
+  return http<Referral[]>("/referrals");
+}
+
+export async function createReferral(payload: {
+  patientId: string; toDoctorId: string; toBranchId?: string; reason: string;
+  urgency: "routine" | "urgent"; notes?: string;
+}): Promise<Referral> {
+  return http<Referral>("/referrals", { method: "POST", body: payload });
+}
+
+export async function setReferralStatus(id: string, status: Referral["status"]): Promise<void> {
+  await http<{ ok: boolean }>(`/referrals/${id}/status`, { method: "PATCH", body: { status } });
+}
+
+/* ---- inventory (real endpoints under /inventory) ---- */
+
+export async function listInventory(): Promise<InventoryItem[]> {
+  return http<InventoryItem[]>("/inventory");
+}
+
+export async function adjustStock(id: string, delta: number): Promise<InventoryItem> {
+  return http<InventoryItem>(`/inventory/${id}/adjust`, { method: "PATCH", body: { delta } });
+}
+
+export async function addInventoryItem(payload: {
+  name: string; nameEn: string; category: string; stock: number; minStock: number;
+  price: number; expiry: string; supplier: string; branchId?: string;
+}): Promise<InventoryItem> {
+  return http<InventoryItem>("/inventory", { method: "POST", body: payload });
 }
 
 /* ---- drug interactions (real endpoint: GET /interactions/check) ---- */

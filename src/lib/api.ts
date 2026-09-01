@@ -8,7 +8,7 @@ import * as sim from "./sim";
 import * as live from "./live";
 import { resolveMode, activeModeSync } from "./mode";
 
-export { ApiError } from "./sim";
+export { ApiError, stockFlag } from "./sim";
 export type { StaffInfo, ConversationView, ChannelView } from "./sim";
 export type { InteractionResult, InteractionHit, InteractionSeverity } from "./interactions";
 export type { PatientInsight, WeeklyReport, RiskItem, TrendItem } from "./ai";
@@ -70,6 +70,22 @@ export const tableStats: Api["tableStats"] = (...a) => impl().then((m) => m.tabl
 
 /* ---- drug interactions ---- */
 export const checkInteractions: Api["checkInteractions"] = (...a) => impl().then((m) => m.checkInteractions(...a));
+
+/* ---- billing ---- */
+export const listInvoices: Api["listInvoices"] = (...a) => impl().then((m) => m.listInvoices(...a));
+export const createInvoice: Api["createInvoice"] = (...a) => impl().then((m) => m.createInvoice(...a));
+export const setInvoiceStatus: Api["setInvoiceStatus"] = (...a) => impl().then((m) => m.setInvoiceStatus(...a));
+export const submitClaim: Api["submitClaim"] = (...a) => impl().then((m) => m.submitClaim(...a));
+
+/* ---- referrals ---- */
+export const listReferrals: Api["listReferrals"] = (...a) => impl().then((m) => m.listReferrals(...a));
+export const createReferral: Api["createReferral"] = (...a) => impl().then((m) => m.createReferral(...a));
+export const setReferralStatus: Api["setReferralStatus"] = (...a) => impl().then((m) => m.setReferralStatus(...a));
+
+/* ---- inventory ---- */
+export const listInventory: Api["listInventory"] = (...a) => impl().then((m) => m.listInventory(...a));
+export const adjustStock: Api["adjustStock"] = (...a) => impl().then((m) => m.adjustStock(...a));
+export const addInventoryItem: Api["addInventoryItem"] = (...a) => impl().then((m) => m.addInventoryItem(...a));
 
 /* ---- laboratory ---- */
 export const listLabOrders: Api["listLabOrders"] = (...a) => impl().then((m) => m.listLabOrders(...a));

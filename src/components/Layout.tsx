@@ -5,13 +5,13 @@ import type { AppNotification, Branch, Patient, Role } from "../lib/types";
 import { cx, timeAgo, weekStart, isoDate } from "../lib/utils";
 import { setActiveBranch, useActiveBranch } from "../lib/branch";
 import {
-  IcBell, IcBranch, IcCalendar, IcCalendarPlus, IcChat, IcCheck, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcRoute, IcSearch,
-  IcShield, IcShieldCheck, IcStetho, IcUser, IcUsers, IcX,
+  IcBell, IcBox, IcBranch, IcCalendar, IcCalendarPlus, IcCard, IcChat, IcCheck, IcCpu, IcDb, IcGrid, IcLayers, IcLogout, IcMap, IcPill, IcPulse, IcReceipt, IcRoute, IcSearch,
+  IcShield, IcShieldCheck, IcStetho, IcTransfer, IcUser, IcUsers, IcX,
 } from "./icons";
 import { Avatar, PName, useToast } from "./ui";
 import ConnectionPanel from "./ConnectionPanel";
 
-export type Page = "dashboard" | "patients" | "patient" | "appointments" | "booking" | "messages" | "channels" | "cases" | "prescriptions" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
+export type Page = "dashboard" | "patients" | "patient" | "appointments" | "booking" | "messages" | "channels" | "cases" | "prescriptions" | "billing" | "referrals" | "inventory" | "admin" | "audit" | "profile" | "architecture" | "frameworks" | "api" | "roadmap";
 export interface Route { page: Page; param?: string }
 
 interface NavItem { key: Page; label: string; icon: (p: { size?: number }) => ReactNode; roles: Role[]; badge?: number }
@@ -25,6 +25,9 @@ const NAV: Omit<NavItem, "badge">[] = [
   { key: "channels", label: "القنوات", icon: (p) => <IcUsers {...p} />, roles: ["doctor", "patient", "admin"] },
   { key: "cases", label: "الحالات السريرية", icon: (p) => <IcStetho {...p} />, roles: ["doctor", "admin"] },
   { key: "prescriptions", label: "الوصفات", icon: (p) => <IcPill {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "billing", label: "الفوترة", icon: (p) => <IcReceipt {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "referrals", label: "التحويلات", icon: (p) => <IcTransfer {...p} />, roles: ["doctor", "patient", "admin"] },
+  { key: "inventory", label: "مخزون الصيدلية", icon: (p) => <IcBox {...p} />, roles: ["doctor", "admin"] },
   { key: "profile", label: "ملفي الصحي", icon: (p) => <IcUser {...p} />, roles: ["patient"] },
   { key: "admin", label: "الإدارة والأمان", icon: (p) => <IcDb {...p} />, roles: ["admin"] },
   { key: "audit", label: "السجل الأمني", icon: (p) => <IcShield {...p} />, roles: ["doctor", "admin"] },
@@ -146,6 +149,7 @@ export function Layout({ route, nav, children }: { route: Route; nav: (r: Route)
     dashboard: "لوحة التحكم", patients: "سجل المرضى", patient: "ملف المريض", appointments: role === "patient" ? "مواعيدي" : "جدول المواعيد",
     messages: "المراسلة الآمنة", prescriptions: "الوصفات الطبية", admin: "الإدارة والأمان", audit: "السجل الأمني", profile: "ملفي الصحي",
     channels: "قنوات الفريق", cases: "الحالات السريرية",
+    billing: "الفوترة الإلكترونية", referrals: "التحويلات الطبية", inventory: "مخزون الصيدلية",
     booking: "احجز موعدك",
     architecture: "البنية والتقنية",
     frameworks: "نزال الإطارات",

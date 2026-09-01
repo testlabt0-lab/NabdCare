@@ -304,6 +304,46 @@ async function main() {
     ["الألبومين", "Albumin", 4.1, "غ/دل", 3.5, 5],
   ]);
 
+  // ---------- invoices ----------
+  const mkInvoice = async (patientId: string, n: number, items: [string, number, number][], status: string, issuedDaysAgo: number, claim = "none", insurance?: string) => {
+    const subtotal = items.reduce((s, [, q, p]) => s + q * p, 0);
+    const vat = Math.round(subtotal * 0.15 * 100) / 100;
+    const total = Math.round((subtotal + vat) * 100) / 100;
+    const d = day(-issuedDaysAgo);
+    await prisma.invoice.create({
+       {
+        number: `INV-${new Date().getFullYear()}-${String(n).padStart(4, "0")}`,
+        patientId, subtotal, vat, discount: 0, total, status, insurance, claimStatus: claim,
+        issuedAt: d, dueAt: day(-issuedDaysAgo + 14),
+        paidAt: status === "paid" ? day(-issuedDaysAgo + 3) : null,
+        createdBy: admin.id,
+        items: { create: items.map(([name, qty, price]) => ({ name, qty, price })) },
+      },
+    });
+  };
+  await mkInvoice(p1.id, 12, [["كشف أمراض قلب", 1, 250], ["تخطيط قلب ECG", 1, 120]], "paid", 10);
+  await mkInvoice(p2.id, 11, [["كشف باطنة", 1, 200], ["تحليل HbA1c", 1, 85]], "issued", 6, "submitted", "تأمين صحي — فئة ب");
+  await mkInvoice(p3.id, 10, [["كشف قلب", 1, 250], ["إيكو قلب", 1, 350]], "partial", 12, "approved", "وزارة الصحة");
+
+  // ---------- referrals ----------
+  await prisma.referral.create({
+     { patientId: p2.id, fromDoctorId: doc2.id, toDoctorId: doc1.id, reason: "تقييم خطر قلبي لمريض سكري وضغط", urgency: "routine", status: "pending" },
+  });
+  await prisma.referral.create({
+     { patientId: p3.id, fromDoctorId: doc1.id, toDoctorId: doc2.id, reason: "متابعة سكري مصاحب لقصور تاجي", urgency: "urgent", status: "accepted", respondedAt: new Date() },
+  });
+
+  // ---------- pharmacy inventory ----------
+  const b = await prisma.branch.findFirst({ select: { id: true } });
+  const stock = async (name: string, nameEn: string, category: string, stk: number, min: number, price: number, expiryDays: number, supplier: string) =>
+    prisma.inventoryItem.create({  { name, nameEn, category, stock: stk, minStock: min, price, expiry: day(expiryDays), supplier, branchId: b?.id } });
+  await stock("أملوديبين 5 ملغ", "Amlodipine 5mg", "أدوية قلب وضغط", 140, 50, 18, 320, "سبينيس فارما");
+  await stock("أسبرين أطفال 81 ملغ", "Baby Aspirin 81mg", "أدوية قلب وضغط", 35, 60, 9, 400, "الدواء المتحدة");
+  await stock("ميتفورمين 1000 ملغ", "Metformin 1000mg", "أدوية سكري", 210, 80, 14, 280, "سبينيس فارما");
+  await stock("غليكلازيد 30 ملغ", "Gliclazide 30mg", "أدوية سكري", 0, 40, 26, 250, "مخازن الصحة");
+  await stock("باراسيتامول 500 ملغ", "Paracetamol 500mg", "مسكنات", 320, 100, 5, 500, "مخازن الصحة");
+  await stock("أموكسيسيلين 500 ملغ", "Amoxicillin 500mg", "مضادات حيوية", 90, 40, 12, 45, "بووتس السعودية");
+
   // ---------- settings ----------
   await prisma.setting.upsert({
     where: { key: "security" },

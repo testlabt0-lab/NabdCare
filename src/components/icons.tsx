@@ -87,3 +87,8 @@ export const IcPrinter = make(<><path d="M6 9V3h12v6" /><path d="M6 18H4a2 2 0 0
 export const IcQr = make(<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3.5v3.5H14z" /><path d="M21 14v3.5" /><path d="M14 21h3.5" /><path d="M21 21h.01" /></>);
 export const IcHeart = make(<path d="M19.5 13.6L12 21l-7.5-7.4A5.2 5.2 0 1 1 12 6.3a5.2 5.2 0 1 1 7.5 7.3z" />);
 export const IcMap = make(<><path d="M9 4L3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4z" /><path d="M9 4v13" /><path d="M15 6.5v13" /></>);
+export const IcReceipt = make(<><path d="M5 3h14v18l-2.3-1.5L14.4 21l-2.4-1.5L9.6 21l-2.3-1.5L5 21z" /><path d="M9 8h6" /><path d="M9 12h6" /><path d="M9 16h4" /></>);
+export const IcTransfer = make(<><path d="M17 3l4 4-4 4" /><path d="M21 7H8" /><path d="M7 21l-4-4 4-4" /><path d="M3 17h13" /></>);
+export const IcBox = make(<><path d="M21 8l-9-5-9 5v8l9 5 9-5z" /><path d="M3 8l9 5 9-5" /><path d="M12 13v8" /></>);
+export const IcCard = make(<><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /><path d="M6 15h4" /></>);
+export const IcMinus = make(<path d="M5 12h14" />);

@@ -1,12 +1,13 @@
 import type {
   DB, User, Patient, Appointment, Conversation, Message, Prescription, MedicalRecord, AuditEntry,
   AppNotification, Channel, ChannelMember, ChannelMessage, MedicalCase, Branch,
+  Invoice, Referral, InventoryItem,
 } from "./types";
 import { addDaysISO, todayISO, uid, hash } from "./utils";
 import { findPanel, makeAnalyte } from "./labs";
 import type { LabOrder } from "./types";
 
-const DB_KEY = "nabd_db_v5";
+const DB_KEY = "nabd_db_v6";
 const SESSION_KEY = "nabd_session_v1";
 
 let cache: DB | null = null;
@@ -382,9 +383,72 @@ function seed(): DB {
     lab("lab12", "p9", "u_doc2", "صورة الدم الكاملة (CBC)", "ordered", 0, []),
   ];
 
+  /* ---- invoices (الفوترة الإلكترونية) ---- */
+  const INV = (
+    id: string, n: number, patientId: string, items: [string, number, number][],
+    status: Invoice["status"], issuedDaysAgo: number, claim: Invoice["claimStatus"] = "none",
+    insurance?: string
+  ): Invoice => {
+    const subtotal = items.reduce((s, [, q, p]) => s + q * p, 0);
+    const discount = 0;
+    const vat = Math.round((subtotal - discount) * 0.15 * 100) / 100;
+    const total = Math.round((subtotal - discount + vat) * 100) / 100;
+    return {
+      id, number: `INV-${new Date().getFullYear()}-${String(n).padStart(4, "0")}`, patientId,
+      items: items.map(([name, qty, price], i) => ({ id: `${id}_i${i}`, name, qty, price })),
+      subtotal, vat, discount, total, status, insurance, claimStatus: claim,
+      issuedAt: addDaysISO(-issuedDaysAgo), dueAt: addDaysISO(-issuedDaysAgo + 14),
+      paidAt: status === "paid" ? addDaysISO(-issuedDaysAgo + 3) : undefined,
+      createdBy: "u_admin",
+    };
+  };
+
+  const invoices: Invoice[] = [
+    INV("inv1", 12, "p1", [["كشف أمراض قلب", 1, 250], ["تخطيط قلب ECG", 1, 120], ["متابعة ضغط", 1, 100]], "paid", 10, "none", "تأمين صحي — فئة أ"),
+    INV("inv2", 11, "p2", [["كشف باطنة", 1, 200], ["تحليل HbA1c", 1, 85], ["ملف دهون", 1, 110]], "issued", 6, "submitted", "تأمين صحي — فئة ب"),
+    INV("inv3", 10, "p4", [["كشف قلب", 1, 250], ["إيكو قلب", 1, 350]], "partial", 12, "approved", "وزارة الصحة"),
+    INV("inv4", 9, "p5", [["كشف أطفال", 1, 150], ["تطعيمات", 2, 90]], "paid", 20),
+    INV("inv5", 8, "p6", [["فحص شامل", 1, 300], ["تحاليل شاملة", 1, 220]], "overdue", 25, "rejected", "تأمين صحي — فئة أ"),
+    INV("inv6", 7, "p9", [["متابعة حمل", 1, 180], ["سونار", 1, 200]], "issued", 3, "none", "خاص (بدون تأمين)"),
+    INV("inv7", 6, "p11", [["كشف باطنة", 1, 200], ["تحليل TSH", 1, 70]], "paid", 8),
+  ];
+
+  /* ---- referrals (التحويلات الطبية) ---- */
+  const referrals: Referral[] = [
+    { id: "rf1", patientId: "p6", fromDoctorId: "u_doc3", toDoctorId: "u_doc1", reason: "اعتلال أعصاب سكري مع ارتفاع ضغط — تقييم قلبي", urgency: "urgent", notes: "يرجى تقييم الحاجة لتعديل خطة الضغط", status: "pending", createdAt: addDaysISO(-2) },
+    { id: "rf2", patientId: "p4", fromDoctorId: "u_doc1", toDoctorId: "u_doc3", reason: "متابعة سكري مصاحب لقصور تاجي", urgency: "routine", status: "accepted", createdAt: addDaysISO(-5), respondedAt: addDaysISO(-4) },
+    { id: "rf3", patientId: "p3", fromDoctorId: "u_doc3", toDoctorId: "u_doc2", toBranchId: "b3", reason: "ربو شعبي — تقييم أطفال/حساسية", urgency: "routine", status: "completed", createdAt: addDaysISO(-15), respondedAt: addDaysISO(-14) },
+    { id: "rf4", patientId: "p2", fromDoctorId: "u_doc3", toDoctorId: "u_doc1", reason: "تقييم خطر قلبي لمريض سكري وضغط", urgency: "routine", status: "pending", createdAt: addDaysISO(-1) },
+  ];
+
+  /* ---- pharmacy inventory (مخزون الصيدلية) ---- */
+  const STK = (
+    id: string, name: string, nameEn: string, category: string, stock: number, min: number,
+    price: number, expiryDays: number, supplier: string, branchId?: string
+  ): InventoryItem => ({
+    id, name, nameEn, category, stock, minStock: min, unit: "علبة", price,
+    expiry: addDaysISO(expiryDays), supplier, branchId, updatedAt: addDaysISO(-1),
+  });
+
+  const inventory: InventoryItem[] = [
+    STK("st1", "أملوديبين 5 ملغ", "Amlodipine 5mg", "أدوية قلب وضغط", 140, 50, 18, 320, "سبينيس فارما", "b1"),
+    STK("st2", "أسبرين أطفال 81 ملغ", "Baby Aspirin 81mg", "أدوية قلب وضغط", 35, 60, 9, 400, "الدواء المتحدة", "b1"),
+    STK("st3", "ميتفورمين 1000 ملغ", "Metformin 1000mg", "أدوية سكري", 210, 80, 14, 280, "سبينيس فارما", "b1"),
+    STK("st4", "غليكلازيد 30 ملغ", "Gliclazide 30mg", "أدوية سكري", 0, 40, 26, 250, "مخازن الصحة", "b1"),
+    STK("st5", "أتورفاستاتين 40 ملغ", "Atorvastatin 40mg", "أدوية قلب وضغط", 22, 45, 32, 200, "النهدي الطبية", "b2"),
+    STK("st6", "أموكسيسيلين 500 ملغ", "Amoxicillin 500mg", "مضادات حيوية", 90, 40, 12, 45, "بووتس السعودية", "b1"),
+    STK("st7", "سالبوتامول بخاخ", "Salbutamol Inhaler", "أدوية تنفسية", 48, 25, 38, 300, "الدواء المتحدة", "b3"),
+    STK("st8", "باراسيتامول 500 ملغ", "Paracetamol 500mg", "مسكنات", 320, 100, 5, 500, "مخازن الصحة"),
+    STK("st9", "أوميبرازول 20 ملغ", "Omeprazole 20mg", "أدوية جهاز هضمي", 15, 50, 21, 260, "سبينيس فارما", "b2"),
+    STK("st10", "فيتامين د3 5000 وحدة", "Vitamin D3 5000IU", "فيتامينات ومكملات", 75, 30, 28, 380, "النهدي الطبية"),
+    STK("st11", "قفازات طبية (علبة 100)", "Medical Gloves", "مستلزمات طبية", 8, 30, 24, 700, "مخازن الصحة"),
+    STK("st12", "ليفوثيروكسين 75 ميكروغرام", "Levothyroxine 75mcg", "أدوية سكري", 26, 35, 19, 60, "بووتس السعودية", "b1"),
+  ];
+
   return {
     users, patients, appointments, conversations, messages, prescriptions, records, audit, notifications,
     settings: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true },
     vitalsLogs, healthStates, channels, channelMembers, channelMessages, cases, branches, labOrders,
+    invoices, referrals, inventory,
   };
 }

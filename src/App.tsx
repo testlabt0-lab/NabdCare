@@ -23,6 +23,9 @@ const Roadmap = lazy(() => import("./pages/Roadmap"));
 const Booking = lazy(() => import("./pages/Booking"));
 const Cases = lazy(() => import("./pages/Cases"));
 const Channels = lazy(() => import("./pages/Channels"));
+const Billing = lazy(() => import("./pages/Billing"));
+const Referrals = lazy(() => import("./pages/Referrals"));
+const Inventory = lazy(() => import("./pages/Inventory"));
 
 function PageLoader() {
   return (
@@ -37,9 +40,9 @@ function PageLoader() {
 }
 
 const ACCESS: Record<Role, Page[]> = {
-  doctor: ["dashboard", "patients", "patient", "appointments", "messages", "channels", "cases", "prescriptions", "audit", "architecture", "frameworks", "api", "roadmap"],
-  patient: ["dashboard", "appointments", "booking", "messages", "channels", "prescriptions", "profile", "patient", "architecture", "frameworks", "api", "roadmap"],
-  admin: ["dashboard", "patients", "patient", "appointments", "channels", "cases", "prescriptions", "admin", "audit", "architecture", "frameworks", "api", "roadmap"],
+  doctor: ["dashboard", "patients", "patient", "appointments", "messages", "channels", "cases", "prescriptions", "billing", "referrals", "inventory", "audit", "architecture", "frameworks", "api", "roadmap"],
+  patient: ["dashboard", "appointments", "booking", "messages", "channels", "prescriptions", "billing", "referrals", "profile", "patient", "architecture", "frameworks", "api", "roadmap"],
+  admin: ["dashboard", "patients", "patient", "appointments", "channels", "cases", "prescriptions", "billing", "referrals", "inventory", "admin", "audit", "architecture", "frameworks", "api", "roadmap"],
 };
 
 function BootSplash() {
@@ -93,6 +96,9 @@ function Shell() {
       case "messages": return <Messages param={r.param} nav={setRoute} />;
       case "channels": return <Channels />;
       case "cases": return <Cases nav={setRoute} />;
+      case "billing": return <Billing />;
+      case "referrals": return <Referrals nav={setRoute} />;
+      case "inventory": return <Inventory />;
       case "prescriptions": return <Prescriptions />;
       case "admin": return <Admin />;
       case "audit": return <AuditPage />;

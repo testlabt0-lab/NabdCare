@@ -30,6 +30,8 @@ model Branch {
 
   patients     Patient[]
   appointments Appointment[]
+  invoices     Invoice[]
+  inventory    InventoryItem[]
 }
 
 enum Gender {
@@ -128,6 +130,8 @@ model Patient {
   records      MedicalRecord[]
   prescriptions Prescription[]
   labOrders    LabOrder[]
+  invoices     Invoice[]
+  referrals    Referral[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -272,17 +276,6 @@ model Setting {
   updatedAt DateTime @updatedAt
 }
 
-model Branch {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  city      String
-  manager   String
-  phone     String   @default("")
-  color     String   @default("#14654c")
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-}
-
 /* ================= clinical collaboration ================= */
 
 model HealthState {
@@ -391,6 +384,76 @@ model LabAnalyte {
   flag      LabFlag  @default(NORMAL)
 
   @@index([orderId])
+}
+
+model Invoice {
+  id          String        @id @default(cuid())
+  number      String        @unique
+  patientId   String
+  patient     Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  branchId    String?
+  branch      Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  items       InvoiceItem[]
+  subtotal    Float
+  vat         Float
+  discount    Float         @default(0)
+  total       Float
+  status      String        @default("issued") // draft|issued|partial|paid|overdue|cancelled
+  insurance   String?
+  claimStatus String        @default("none") // none|submitted|approved|rejected
+  issuedAt    DateTime      @default(now())
+  dueAt       DateTime
+  paidAt      DateTime?
+  createdBy   String
+
+  @@index([patientId, status])
+  @@index([status, dueAt])
+}
+
+model InvoiceItem {
+  id        String  @id @default(cuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  name      String
+  qty       Int
+  price     Float
+}
+
+model Referral {
+  id           String    @id @default(cuid())
+  patientId    String
+  patient      Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  fromDoctorId String
+  toDoctorId   String
+  toBranchId   String?
+  reason       String
+  urgency      String    @default("routine") // routine|urgent
+  notes        String?
+  status       String    @default("pending") // pending|accepted|completed|declined
+  createdAt    DateTime  @default(now())
+  respondedAt  DateTime?
+
+  @@index([toDoctorId, status])
+  @@index([fromDoctorId])
+}
+
+model InventoryItem {
+  id        String   @id @default(cuid())
+  name      String
+  nameEn    String
+  category  String
+  stock     Int      @default(0)
+  minStock  Int      @default(0)
+  unit      String   @default("علبة")
+  price     Float
+  expiry    DateTime
+  supplier  String
+  branchId  String?
+  branch    Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  updatedAt DateTime @updatedAt
+
+  @@index([stock])
+  @@index([expiry])
 }
 
 model VitalReading {

@@ -16,6 +16,7 @@ import { CasesModule } from "./cases/cases.module";
 import { ChannelsModule } from "./channels/channels.module";
 import { HealthStatesModule } from "./healthstates/healthstates.module";
 import { LabsModule } from "./labs/labs.module";
+import { BillingModule } from "./billing/billing.module";
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { LabsModule } from "./labs/labs.module";
     ChannelsModule,
     HealthStatesModule,
     LabsModule,
+    BillingModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

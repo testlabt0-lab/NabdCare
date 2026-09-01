@@ -281,7 +281,103 @@ export interface DB {
   cases: MedicalCase[];
   branches: Branch[];
   labOrders: LabOrder[];
+  invoices: Invoice[];
+  referrals: Referral[];
+  inventory: InventoryItem[];
 }
+
+/* ================= billing (الفوترة الإلكترونية) ================= */
+
+export type InvoiceStatus = "draft" | "issued" | "partial" | "paid" | "overdue" | "cancelled";
+export type ClaimStatus = "none" | "submitted" | "approved" | "rejected";
+
+export interface InvoiceItem {
+  id: string;
+  name: string;
+  qty: number;
+  price: number;
+}
+
+export interface Invoice {
+  id: string;
+  number: string; // e.g. INV-2026-0012
+  patientId: string;
+  branchId?: string;
+  items: InvoiceItem[];
+  subtotal: number;
+  vat: number; // 15%
+  discount: number;
+  total: number;
+  status: InvoiceStatus;
+  insurance?: string;
+  claimStatus: ClaimStatus;
+  issuedAt: string;
+  dueAt: string;
+  paidAt?: string;
+  createdBy: string;
+}
+
+export const INVOICE_STATUS_META: Record<InvoiceStatus, { label: string; tone: "pine" | "honey" | "clay" | "sea" | "mist" }> = {
+  draft: { label: "مسودة", tone: "mist" },
+  issued: { label: "صادرة", tone: "sea" },
+  partial: { label: "سداد جزئي", tone: "honey" },
+  paid: { label: "مسددة", tone: "pine" },
+  overdue: { label: "متأخرة", tone: "clay" },
+  cancelled: { label: "ملغاة", tone: "mist" },
+};
+
+export const VAT_RATE = 0.15;
+
+/* ================= referrals (التحويلات الطبية) ================= */
+
+export type ReferralStatus = "pending" | "accepted" | "completed" | "declined";
+
+export interface Referral {
+  id: string;
+  patientId: string;
+  fromDoctorId: string;
+  toDoctorId: string;
+  toBranchId?: string;
+  reason: string;
+  urgency: "routine" | "urgent";
+  notes?: string;
+  status: ReferralStatus;
+  createdAt: string;
+  respondedAt?: string;
+}
+
+export const REFERRAL_STATUS_META: Record<ReferralStatus, { label: string; tone: "pine" | "honey" | "clay" | "sea" | "mist" }> = {
+  pending: { label: "بانتظار القبول", tone: "honey" },
+  accepted: { label: "مقبولة", tone: "sea" },
+  completed: { label: "مكتملة", tone: "pine" },
+  declined: { label: "مرفوضة", tone: "clay" },
+};
+
+/* ================= pharmacy inventory (مخزون الصيدلية) ================= */
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  nameEn: string;
+  category: string;
+  stock: number;
+  minStock: number;
+  unit: string;
+  price: number;
+  expiry: string; // ISO date
+  supplier: string;
+  branchId?: string;
+  updatedAt: string;
+}
+
+export type StockFlag = "ok" | "low" | "out" | "expiring";
+
+export const INVENTORY_CATEGORIES = [
+  "أدوية قلب وضغط", "أدوية سكري", "مضادات حيوية", "مسكنات", "فيتامينات ومكملات",
+  "أدوية تنفسية", "أدوية جهاز هضمي", "مستلزمات طبية",
+];
+
+export const SUPPLIERS = ["سبينيس فارما", "الدواء المتحدة", "مخازن الصحة", "النهدي الطبية", "بووتس السعودية"];
 
 export interface Session {
   token: string;

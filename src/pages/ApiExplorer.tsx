@@ -92,6 +92,28 @@ const CATALOG: Group[] = [
     ],
   },
   {
+    key: "billing", title: "الفوترة الإلكترونية", eps: [
+      { m: "GET", p: "/invoices", roles: ["الكل"], d: "فواتير المستخدم — المريض يرى فواتيره فقط، وتشمل البنود" },
+      { m: "POST", p: "/invoices", roles: ["طبيب", "إدارة"], d: "إصدار فاتورة بضريبة القيمة المضافة 15٪ تُحتسب تلقائيًا + إشعار للمريض", body: `{ "patientId": "p1", "items": [{ "name": "كشف", "qty": 1, "price": 250 }] }` },
+      { m: "PATCH", p: "/invoices/:id/status", roles: ["طبيب", "إدارة"], d: "تحديث حالة السداد (صادرة/مسددة/متأخرة/ملغاة)", body: `{ "status": "paid" }` },
+      { m: "POST", p: "/invoices/:id/claim", roles: ["طبيب", "إدارة"], d: "تقديم مطالبة لشركة التأمين — يُرفض إن لم يوجد تأمين" },
+    ],
+  },
+  {
+    key: "referrals", title: "التحويلات الطبية", eps: [
+      { m: "GET", p: "/referrals", roles: ["الكل"], d: "تحويلات الطبيب (واردة/صادرة) أو تحويلات المريض" },
+      { m: "POST", p: "/referrals", roles: ["طبيب"], d: "تحويل مريض لطبيب آخر مع إشعار فوري — يُرفض التحويل للذات", body: `{ "patientId": "p2", "toDoctorId": "u_doc1", "reason": "تقييم قلبي", "urgency": "urgent" }` },
+      { m: "PATCH", p: "/referrals/:id/status", roles: ["طبيب", "إدارة"], d: "قبول / إكمال / رفض التحويل مع إشعار المُحوِّل", body: `{ "status": "accepted" }` },
+    ],
+  },
+  {
+    key: "inventory", title: "مخزون الصيدلية", eps: [
+      { m: "GET", p: "/inventory", roles: ["طبيب", "إدارة"], d: "الأصناف مرتبة تصاعديًا حسب المخزون — النافد أولًا" },
+      { m: "PATCH", p: "/inventory/:id/adjust", roles: ["طبيب", "إدارة"], d: "صرف أو إضافة كمية (قيمة موجبة أو سالبة) مع تدقيق", body: `{ "delta": -10 }` },
+      { m: "POST", p: "/inventory", roles: ["إدارة"], d: "إضافة صنف جديد بحد أدنى وتاريخ صلاحية" },
+    ],
+  },
+  {
     key: "notif", title: "التنبيهات", eps: [
       { m: "GET", p: "/notifications", roles: ["الكل"], d: "آخر 30 تنبيهًا للمستخدم" },
       { m: "PATCH", p: "/notifications/read", roles: ["الكل"], d: "تعليم الجميع كمقروء" },

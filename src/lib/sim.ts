@@ -8,7 +8,9 @@ import type {
   MedicalRecord, AuditEntry, AppNotification, Settings, DB, Session, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
   HealthState, Channel, ChannelMessage, MedicalCase, Branch,
+  Invoice, Referral, InventoryItem,
 } from "./types";
+import { VAT_RATE } from "./types";
 import { addDaysISO, b64url, delay, fromB64url, hash, todayISO, uid } from "./utils";
 import { evaluateInteractions, type InteractionResult } from "./interactions";
 import { toFhirBundle } from "./fhir";
@@ -1105,6 +1107,174 @@ export async function generateBranchReport(branchId: string | null): Promise<Wee
   auditPush(db, u.id, u.name, "توليد تقرير أسبوعي", report.title, "info");
   persist();
   return report;
+}
+
+/* ================= billing (الفوترة الإلكترونية) ================= */
+
+export async function listInvoices(): Promise<Invoice[]> {
+  const u = requireAuth();
+  await delay(280);
+  const db = getDB();
+  let list = db.invoices;
+  if (u.role === "patient") {
+    const mine = db.patients.find((p) => p.userId === u.id)?.id;
+    list = list.filter((i) => i.patientId === mine);
+  }
+  return [...list].sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
+}
+
+export async function createInvoice(payload: {
+  patientId: string; branchId?: string; items: { name: string; qty: number; price: number }[];
+  discount?: number; insurance?: string;
+}): Promise<Invoice> {
+  const u = requireRole("admin", "doctor");
+  await delay(480);
+  const db = getDB();
+  const p = db.patients.find((x) => x.id === payload.patientId);
+  if (!p) throw new ApiError("المريض غير موجود");
+  const items = payload.items.map((it, i) => ({ id: `${uid("it")}_${i}`, ...it }));
+  const subtotal = items.reduce((s, it) => s + it.qty * it.price, 0);
+  const discount = payload.discount ?? 0;
+  const vat = Math.round((subtotal - discount) * VAT_RATE * 100) / 100;
+  const total = Math.round((subtotal - discount + vat) * 100) / 100;
+  const num = db.invoices.length + 1;
+  const inv: Invoice = {
+    id: uid("inv"), number: `INV-${new Date().getFullYear()}-${String(num).padStart(4, "0")}`,
+    patientId: payload.patientId, branchId: payload.branchId, items, subtotal, vat, discount, total,
+    status: "issued", insurance: payload.insurance, claimStatus: "none",
+    issuedAt: new Date().toISOString().slice(0, 10),
+    dueAt: addDaysISO(14), createdBy: u.id,
+  };
+  db.invoices.unshift(inv);
+  auditPush(db, u.id, u.name, "إصدار فاتورة", `${p.name} — ${inv.number} (${total} ر.س)`, "info");
+  if (p.userId) notifyPush(db, p.userId, "system", `فاتورة جديدة ${inv.number} بقيمة ${total} ر.س — تستحق خلال 14 يومًا`);
+  persist();
+  return inv;
+}
+
+export async function setInvoiceStatus(id: string, status: Invoice["status"]): Promise<void> {
+  const u = requireRole("admin", "doctor");
+  await delay(320);
+  const db = getDB();
+  const inv = db.invoices.find((x) => x.id === id);
+  if (!inv) throw new ApiError("الفاتورة غير موجودة");
+  inv.status = status;
+  if (status === "paid") inv.paidAt = new Date().toISOString().slice(0, 10);
+  auditPush(db, u.id, u.name, `تحديث فاتورة إلى «${status}»`, inv.number, "info");
+  persist();
+}
+
+export async function submitClaim(id: string): Promise<void> {
+  const u = requireRole("admin", "doctor");
+  await delay(420);
+  const db = getDB();
+  const inv = db.invoices.find((x) => x.id === id);
+  if (!inv) throw new ApiError("الفاتورة غير موجودة");
+  if (!inv.insurance) throw new ApiError("لا يوجد تأمين مرتبط بهذه الفاتورة");
+  inv.claimStatus = "submitted";
+  auditPush(db, u.id, u.name, "تقديم مطالبة تأمين", `${inv.number} — ${inv.insurance}`, "info");
+  persist();
+}
+
+/* ================= referrals (التحويلات الطبية) ================= */
+
+export async function listReferrals(): Promise<Referral[]> {
+  const u = requireAuth();
+  await delay(260);
+  const db = getDB();
+  let list = db.referrals;
+  if (u.role === "doctor") {
+    list = list.filter((r) => r.fromDoctorId === u.id || r.toDoctorId === u.id);
+  }
+  if (u.role === "patient") {
+    const mine = db.patients.find((p) => p.userId === u.id)?.id;
+    list = list.filter((r) => r.patientId === mine);
+  }
+  return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function createReferral(payload: {
+  patientId: string; toDoctorId: string; toBranchId?: string; reason: string;
+  urgency: "routine" | "urgent"; notes?: string;
+}): Promise<Referral> {
+  const u = requireRole("doctor");
+  await delay(450);
+  const db = getDB();
+  const p = db.patients.find((x) => x.id === payload.patientId);
+  if (!p) throw new ApiError("المريض غير موجود");
+  if (payload.toDoctorId === u.id) throw new ApiError("لا يمكنك التحويل إلى نفسك");
+  const r: Referral = {
+    id: uid("rf"), patientId: payload.patientId, fromDoctorId: u.id,
+    toDoctorId: payload.toDoctorId, toBranchId: payload.toBranchId, reason: payload.reason.trim(),
+    urgency: payload.urgency, notes: payload.notes, status: "pending",
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+  db.referrals.unshift(r);
+  auditPush(db, u.id, u.name, "تحويل طبي", `${p.name} — ${payload.reason}`, payload.urgency === "urgent" ? "warning" : "info");
+  notifyPush(db, payload.toDoctorId, "system", `تحويل ${payload.urgency === "urgent" ? "عاجل" : "جديد"}: ${p.name} — ${payload.reason}`);
+  persist();
+  return r;
+}
+
+export async function setReferralStatus(id: string, status: Referral["status"]): Promise<void> {
+  const u = requireRole("doctor", "admin");
+  await delay(320);
+  const db = getDB();
+  const r = db.referrals.find((x) => x.id === id);
+  if (!r) throw new ApiError("التحويل غير موجود");
+  r.status = status;
+  r.respondedAt = new Date().toISOString().slice(0, 10);
+  const p = db.patients.find((x) => x.id === r.patientId);
+  auditPush(db, u.id, u.name, `تحديث تحويل إلى «${status}»`, `${p?.name ?? ""} — ${r.reason}`, "info");
+  notifyPush(db, r.fromDoctorId, "system", `تحويلك (${r.reason}) أصبح: ${status === "accepted" ? "مقبولًا" : status === "completed" ? "مكتملًا" : "مرفوضًا"}`);
+  persist();
+}
+
+/* ================= pharmacy inventory (مخزون الصيدلية) ================= */
+
+export function stockFlag(it: InventoryItem): "ok" | "low" | "out" | "expiring" {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const daysToExpiry = Math.ceil((new Date(it.expiry).getTime() - today.getTime()) / 86400000);
+  if (it.stock === 0) return "out";
+  if (daysToExpiry <= 60) return "expiring";
+  if (it.stock <= it.minStock) return "low";
+  return "ok";
+}
+
+export async function listInventory(): Promise<InventoryItem[]> {
+  requireRole("admin", "doctor");
+  await delay(280);
+  return [...getDB().inventory].sort((a, b) => a.stock / (a.minStock || 1) - b.stock / (b.minStock || 1));
+}
+
+export async function adjustStock(id: string, delta: number): Promise<InventoryItem> {
+  const u = requireRole("admin", "doctor");
+  await delay(300);
+  const db = getDB();
+  const it = db.inventory.find((x) => x.id === id);
+  if (!it) throw new ApiError("الصنف غير موجود");
+  it.stock = Math.max(0, it.stock + delta);
+  it.updatedAt = new Date().toISOString().slice(0, 10);
+  auditPush(db, u.id, u.name, delta >= 0 ? "إضافة مخزون" : "صرف من المخزون", `${it.name} (${delta > 0 ? "+" : ""}${delta})`, "info");
+  persist();
+  return { ...it };
+}
+
+export async function addInventoryItem(payload: {
+  name: string; nameEn: string; category: string; stock: number; minStock: number;
+  price: number; expiry: string; supplier: string; branchId?: string;
+}): Promise<InventoryItem> {
+  const u = requireRole("admin");
+  await delay(450);
+  const db = getDB();
+  const it: InventoryItem = {
+    id: uid("st"), ...payload, unit: "علبة",
+    updatedAt: new Date().toISOString().slice(0, 10),
+  };
+  db.inventory.unshift(it);
+  auditPush(db, u.id, u.name, "إضافة صنف للمخزون", it.name, "info");
+  persist();
+  return it;
 }
 
 /** Evaluates a drug set against the knowledge base + patient allergies; every flagged check is audited */
