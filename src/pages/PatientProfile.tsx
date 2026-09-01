@@ -7,6 +7,7 @@ import { RECORD_TYPES } from "../lib/types";
 import { ageOf, cx, download, fmtClock, fmtDate, fmtDateShort, timeAgo } from "../lib/utils";
 import { Avatar, Btn, Empty, Modal, PName, Reveal, StatusBadge, Tag, useToast } from "../components/ui";
 import VitalsChart from "../components/VitalsChart";
+import LabResults from "../components/LabResults";
 import { IcAlert, IcCalendar, IcChat, IcCheck, IcChevS, IcDrop, IcEdit, IcFile, IcHeartPulse, IcPill, IcPlus, IcPrinter, IcPulse, IcRefresh, IcScale, IcShieldCheck, IcSparkle, IcUser, IcX } from "../components/icons";
 
 /* ================= printable medical report ================= */
@@ -167,7 +168,7 @@ import { SEVERITY_META, type InteractionResult } from "../lib/api";
 import type { Route } from "../components/Layout";
 import { PatientForm, type PatientDraft } from "./Patients";
 
-type Tab = "overview" | "health" | "ai" | "vitals" | "records" | "rx" | "appts";
+type Tab = "overview" | "health" | "ai" | "vitals" | "labs" | "records" | "rx" | "appts";
 
 /* ================= sparkline ================= */
 
@@ -848,6 +849,7 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
     { key: "health", label: "الحالة الصحية", count: health.length },
     { key: "ai", label: "الذكاء السريري", count: 0 },
     { key: "vitals", label: "قياساتي", count: vitals.length },
+    { key: "labs", label: "المختبر", count: 0 },
     { key: "records", label: "السجلات الطبية", count: records.length },
     { key: "rx", label: "الوصفات", count: rxs.length },
     { key: "appts", label: "المواعيد", count: appts.length },
@@ -988,6 +990,12 @@ export default function PatientProfile({ id, nav }: { id: string; nav: (r: Route
 
       {tab === "vitals" && (
         <VitalsTab patient={patient} vitals={vitals} isSelf={user!.role === "patient" && patient.userId === user!.id} onAdded={() => void reload()} />
+      )}
+
+      {tab === "labs" && (
+        <Reveal delay={140}>
+          <LabResults patient={patient} doctorName={doctorName} canReport={user!.role !== "patient"} onChanged={() => void reload()} />
+        </Reveal>
       )}
 
       {tab === "records" && (

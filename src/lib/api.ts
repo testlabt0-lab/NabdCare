@@ -71,6 +71,12 @@ export const tableStats: Api["tableStats"] = (...a) => impl().then((m) => m.tabl
 /* ---- drug interactions ---- */
 export const checkInteractions: Api["checkInteractions"] = (...a) => impl().then((m) => m.checkInteractions(...a));
 
+/* ---- laboratory ---- */
+export const listLabOrders: Api["listLabOrders"] = (...a) => impl().then((m) => m.listLabOrders(...a));
+export const createLabOrder: Api["createLabOrder"] = (...a) => impl().then((m) => m.createLabOrder(...a));
+export const collectLabOrder: Api["collectLabOrder"] = (...a) => impl().then((m) => m.collectLabOrder(...a));
+export const reportLabOrder: Api["reportLabOrder"] = (...a) => impl().then((m) => m.reportLabOrder(...a));
+
 /* ---- availability & slots ---- */
 export const listSlots: Api["listSlots"] = (...a) => impl().then((m) => m.listSlots(...a));
 export const doctorAvailability: Api["doctorAvailability"] = (...a) => impl().then((m) => m.doctorAvailability(...a));

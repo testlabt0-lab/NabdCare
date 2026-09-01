@@ -3,8 +3,10 @@ import type {
   AppNotification, Channel, ChannelMember, ChannelMessage, MedicalCase, Branch,
 } from "./types";
 import { addDaysISO, todayISO, uid, hash } from "./utils";
+import { findPanel, makeAnalyte } from "./labs";
+import type { LabOrder } from "./types";
 
-const DB_KEY = "nabd_db_v4";
+const DB_KEY = "nabd_db_v5";
 const SESSION_KEY = "nabd_session_v1";
 
 let cache: DB | null = null;
@@ -345,9 +347,44 @@ function seed(): DB {
     { id: "cs7", patientId: "p11", title: "قصور الغدة الدرقية", summary: "TSH ضمن الهدف على 75 ميكروغرام — إغلاق الحالة والمتابعة سنويًا.", priority: "routine", status: "resolved", doctorId: "u_doc3", createdBy: "u_doc3", createdAt: daysAgoISO(60), updatedAt: daysAgoISO(15), resolvedAt: daysAgoISO(15) },
   ];
 
+  /* ---- laboratory orders & results ---- */
+  const lab = (
+    id: string, patientId: string, doctorId: string, panel: string, status: LabOrder["status"],
+    ordered: number, values: (number | null)[], reported?: number
+  ): LabOrder => {
+    const def = findPanel(panel)!;
+    return {
+      id, patientId, doctorId, panel, panelEn: def.panelEn, status, notes: undefined,
+      orderedAt: daysAgoISO(ordered),
+      reportedAt: reported !== undefined ? daysAgoISO(reported) : undefined,
+      analytes: def.analytes.map((a, i) => makeAnalyte(a, values[i] ?? null)),
+    };
+  };
+
+  const labOrders: LabOrder[] = [
+    // مريم — ضغط: دهون مرتفعة قليلًا + كلى سليمة
+    lab("lab1", "p1", "u_doc1", "ملف الدهون (Lipid Panel)", "reported", 9, [212, 138, 46, 162], 6),
+    lab("lab2", "p1", "u_doc1", "وظائف الكلى (Renal)", "reported", 9, [0.9, 28, 96], 6),
+    lab("lab3", "p1", "u_doc3", "صورة الدم الكاملة (CBC)", "collected", 1, []),
+    // محمد — سكري: HbA1c مرتفع + دهون
+    lab("lab4", "p2", "u_doc3", "الهيموغلوبين السكري (HbA1c)", "reported", 8, [7.1], 7),
+    lab("lab5", "p2", "u_doc3", "ملف الدهون (Lipid Panel)", "reported", 8, [231, 152, 38, 198], 7),
+    lab("lab6", "p2", "u_doc3", "وظائف الكلى (Renal)", "reported", 8, [1.1, 41, 82], 7),
+    // عبدالله — قلب: كبد + صورة دم
+    lab("lab7", "p4", "u_doc1", "وظائف الكبد (Liver)", "reported", 3, [32, 28, 0.8, 4.1], 2),
+    lab("lab8", "p4", "u_doc1", "صورة الدم الكاملة (CBC)", "reported", 3, [14.8, 5.1, 7.6, 210, 44, 88], 2),
+    // نورة — ربو أطفال: صورة دم مع ارتفاع يوزينيات خفيف (WBC مرتفع قليلًا)
+    lab("lab9", "p5", "u_doc2", "صورة الدم الكاملة (CBC)", "reported", 2, [12.4, 4.6, 12.8, 295, 37, 82], 1),
+    // جواهر — درقية: TSH مرتفع قبل ضبط الجرعة، ثم طبيعي
+    lab("lab10", "p11", "u_doc3", "وظائف الغدة الدرقية (Thyroid)", "reported", 60, [8.9, 0.7], 58),
+    lab("lab11", "p11", "u_doc3", "وظائف الغدة الدرقية (Thyroid)", "reported", 15, [2.1, 1.1], 13),
+    // طلب جديد قيد الانتظار
+    lab("lab12", "p9", "u_doc2", "صورة الدم الكاملة (CBC)", "ordered", 0, []),
+  ];
+
   return {
     users, patients, appointments, conversations, messages, prescriptions, records, audit, notifications,
     settings: { sessionTimeoutMin: 30, require2FA: false, strongPassword: true, autoLock: true },
-    vitalsLogs, healthStates, channels, channelMembers, channelMessages, cases, branches,
+    vitalsLogs, healthStates, channels, channelMembers, channelMessages, cases, branches, labOrders,
   };
 }

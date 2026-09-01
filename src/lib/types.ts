@@ -233,6 +233,35 @@ export interface MedicalCase {
   resolvedAt?: string;
 }
 
+/* ================= laboratory results (نتائج المختبر) ================= */
+
+export type LabStatus = "ordered" | "collected" | "reported";
+export type LabFlag = "normal" | "high" | "low" | "critical";
+
+export interface LabAnalyte {
+  id: string;
+  name: string; // arabic
+  nameEn: string;
+  value: number | null; // null = not yet resulted
+  unit: string;
+  refLow: number | null;
+  refHigh: number | null;
+  flag: LabFlag;
+}
+
+export interface LabOrder {
+  id: string;
+  patientId: string;
+  doctorId: string;
+  panel: string; // e.g. "صورة الدم الكاملة (CBC)"
+  panelEn: string;
+  status: LabStatus;
+  notes?: string;
+  orderedAt: string; // ISO
+  reportedAt?: string;
+  analytes: LabAnalyte[];
+}
+
 export interface DB {
   users: User[];
   patients: Patient[];
@@ -251,6 +280,7 @@ export interface DB {
   channelMessages: ChannelMessage[];
   cases: MedicalCase[];
   branches: Branch[];
+  labOrders: LabOrder[];
 }
 
 export interface Session {

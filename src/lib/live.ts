@@ -11,7 +11,7 @@ import type {
   User, Patient, Appointment, ApptStatus, Message, Prescription,
   MedicalRecord, AuditEntry, AppNotification, Settings, MedItem, Role,
   SlotInfo, DayAvailability, VitalsLog,
-  HealthState, Channel, ChannelMessage, MedicalCase, Branch,
+  HealthState, Channel, ChannelMessage, MedicalCase, Branch, LabOrder,
 } from "./types";
 import type { ChannelView } from "./sim";
 import type { PatientInsight, WeeklyReport } from "./ai";
@@ -416,6 +416,30 @@ export async function generatePatientInsight(patientId: string): Promise<Patient
 export async function generateBranchReport(branchId: string | null): Promise<WeeklyReport> {
   const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
   return http<WeeklyReport>(`/ai/report/weekly${qs}`, { method: "POST" });
+}
+
+/* ---- laboratory (real endpoints under /labs) ---- */
+
+export async function listLabOrders(patientId?: string): Promise<LabOrder[]> {
+  const qs = patientId ? `?patientId=${encodeURIComponent(patientId)}` : "";
+  return http<LabOrder[]>(`/labs${qs}`);
+}
+
+export async function createLabOrder(data: {
+  patientId: string; panel: string; notes?: string;
+}): Promise<LabOrder> {
+  return http<LabOrder>("/labs", { method: "POST", body: data });
+}
+
+export async function collectLabOrder(id: string): Promise<void> {
+  await http<{ ok: boolean }>(`/labs/${id}/collect`, { method: "POST" });
+}
+
+export async function reportLabOrder(
+  id: string,
+  values: Record<string, number | null>
+): Promise<LabOrder> {
+  return http<LabOrder>(`/labs/${id}/report`, { method: "POST", body: { values } });
 }
 
 /* ---- drug interactions (real endpoint: GET /interactions/check) ---- */

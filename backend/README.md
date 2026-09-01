@@ -58,6 +58,7 @@ DATABASE_URL=postgresql://USER:PASS@ep-xxx.region.aws.neon.tech/nabd?sslmode=req
 | **branches** | `GET /branches` · `GET /branches/stats` · `POST /branches` · `PATCH /branches/:id/active` |
 | **AI** | `POST /ai/patients/:id/insight` (ملخص سريري) · `POST /ai/report/weekly?branchId=` (تقرير تشغيلي) |
 | **FHIR** | `GET /patients/:id/fhir` — حزمة R4 (Patient/Condition/Observation/MedicationRequest/Encounter) |
+| **labs** | `GET /labs?patientId=` · `POST /labs` · `POST /labs/:id/collect` · `POST /labs/:id/report` (أعلام مرجعية تلقائية) |
 
 ## الأمان المُنفَّذ فعليًا في الكود
 

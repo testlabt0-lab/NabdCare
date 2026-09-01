@@ -12,6 +12,8 @@ import type {
 import { addDaysISO, b64url, delay, fromB64url, hash, todayISO, uid } from "./utils";
 import { evaluateInteractions, type InteractionResult } from "./interactions";
 import { toFhirBundle } from "./fhir";
+import { findPanel, makeAnalyte } from "./labs";
+import type { LabOrder } from "./types";
 import { analyzePatient, weeklyReport, type PatientInsight, type WeeklyReport } from "./ai";
 import { getActiveBranch } from "./branch";
 
@@ -576,6 +578,99 @@ export async function addVital(data: {
   }
   persist();
   return { reading, alert: alerts[0] };
+}
+
+/* ================= laboratory results ================= */
+
+export async function listLabOrders(patientId?: string): Promise<LabOrder[]> {
+  const u = requireAuth();
+  await delay(300);
+  const db = getDB();
+  let list = db.labOrders;
+  if (u.role === "patient") {
+    const mine = db.patients.find((p) => p.userId === u.id)?.id;
+    list = list.filter((o) => o.patientId === mine);
+  } else if (patientId) {
+    list = list.filter((o) => o.patientId === patientId);
+  }
+  return [...list].sort((a, b) => b.orderedAt.localeCompare(a.orderedAt));
+}
+
+/** doctor orders a panel — scaffold analytes with pending (null) values */
+export async function createLabOrder(data: {
+  patientId: string; panel: string; notes?: string;
+}): Promise<LabOrder> {
+  const u = requireRole("doctor", "admin");
+  await delay(450);
+  const db = getDB();
+  const def = findPanel(data.panel);
+  if (!def) throw new ApiError("لوحة التحاليل غير معروفة");
+  const p = db.patients.find((x) => x.id === data.patientId);
+  if (!p) throw new ApiError("المريض غير موجود");
+  const order: LabOrder = {
+    id: uid("lab"), patientId: data.patientId, doctorId: u.id,
+    panel: data.panel, panelEn: def.panelEn, status: "ordered", notes: data.notes,
+    orderedAt: new Date().toISOString(),
+    analytes: def.analytes.map((a) => makeAnalyte(a, null)),
+  };
+  db.labOrders.unshift(order);
+  auditPush(db, u.id, u.name, "طلب تحاليل مخبرية", `${p.name} — ${data.panel}`, "info");
+  if (p.userId) notifyPush(db, p.userId, "system", `طلب طبي جديد: ${data.panel} — يرجى التوجه لسحب العينة`);
+  persist();
+  return order;
+}
+
+export async function collectLabOrder(id: string): Promise<void> {
+  const u = requireRole("doctor", "admin");
+  await delay(300);
+  const db = getDB();
+  const o = db.labOrders.find((x) => x.id === id);
+  if (!o) throw new ApiError("الطلب غير موجود");
+  if (o.status === "reported") throw new ApiError("النتيجة صدرت بالفعل");
+  o.status = "collected";
+  auditPush(db, u.id, u.name, "سحب عينة مخبرية", o.panel, "info");
+  persist();
+}
+
+/** fill analyte values, compute flags, report the panel */
+export async function reportLabOrder(
+  id: string,
+  values: Record<string, number | null>
+): Promise<LabOrder> {
+  const u = requireRole("doctor", "admin");
+  await delay(600);
+  const db = getDB();
+  const o = db.labOrders.find((x) => x.id === id);
+  if (!o) throw new ApiError("الطلب غير موجود");
+  const def = findPanel(o.panel);
+  if (!def) throw new ApiError("لوحة التحاليل غير معروفة");
+
+  o.analytes = def.analytes.map((a) => makeAnalyte(a, values[a.nameEn] ?? null));
+  o.status = "reported";
+  o.reportedAt = new Date().toISOString();
+
+  const abnormal = o.analytes.filter((a) => a.flag !== "normal");
+  const p = db.patients.find((x) => x.id === o.patientId);
+  auditPush(
+    db, u.id, u.name, "إصدار نتيجة مخبرية",
+    `${p?.name ?? ""} — ${o.panel} (${abnormal.length} قيمة خارج المرجع)`,
+    abnormal.some((a) => a.flag === "critical") ? "critical" : abnormal.length ? "warning" : "info"
+  );
+  if (p?.userId) {
+    notifyPush(
+      db, p.userId, "system",
+      abnormal.length
+        ? `نتيجة ${o.panel} جاهزة — ${abnormal.length} قيمة تحتاج مراجعة الطبيب`
+        : `نتيجة ${o.panel} جاهزة وضمن الحدود الطبيعية`
+    );
+  }
+  if (abnormal.some((a) => a.flag === "critical")) {
+    db.users.filter((x) => x.role === "doctor" && x.id !== u.id).forEach((doc) =>
+      notifyPush(db, doc.id, "system", `نتيجة حرجة: ${p?.name ?? "مريض"} — ${o.panel}`)
+    );
+  }
+  persist();
+  return o;
 }
 
 /* ================= drug interaction checker ================= */

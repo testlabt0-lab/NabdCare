@@ -252,6 +252,58 @@ async function main() {
     });
   }
 
+  // ---------- laboratory orders & results ----------
+  const flag = (v: number | null, lo: number | null, hi: number | null) => {
+    if (v === null) return "NORMAL";
+    if (hi !== null && v > hi * 1.5) return "CRITICAL";
+    if (lo !== null && v < lo * 0.6) return "CRITICAL";
+    if (hi !== null && v > hi) return "HIGH";
+    if (lo !== null && v < lo) return "LOW";
+    return "NORMAL";
+  };
+  const labSeed = async (patientId: string, doctorId: string, panel: string, panelEn: string, status: any, analytes: [string, string, number | null, string, number | null, number | null][]) => {
+    await prisma.labOrder.create({
+       {
+        patientId, doctorId, panel, panelEn, status,
+        analytes: { create: analytes.map(([name, nameEn, value, unit, refLow, refHigh]) => ({ name, nameEn, value, unit, refLow, refHigh, flag: flag(value, refLow, refHigh) })) },
+      },
+    });
+  };
+  // مريم — دهون مرتفعة قليلًا + كلى سليمة + صورة دم قيد السحب
+  await labSeed(p1.id, doc1.id, "ملف الدهون (Lipid Panel)", "Lipid Panel", "REPORTED", [
+    ["الكوليسترول الكلي", "Total Cholesterol", 212, "مغ/دل", null, 200],
+    ["الكوليسترول الضار", "LDL", 138, "مغ/دل", null, 130],
+    ["الكوليسترول النافع", "HDL", 46, "مغ/دل", 40, null],
+    ["الدهون الثلاثية", "Triglycerides", 162, "مغ/دل", null, 150],
+  ]);
+  await labSeed(p1.id, doc1.id, "وظائف الكلى (Renal)", "Renal Function", "REPORTED", [
+    ["الكرياتينين", "Creatinine", 0.9, "مغ/دل", 0.6, 1.3],
+    ["اليوريا", "Urea", 28, "مغ/دل", 15, 45],
+    ["معدل الترشيح الكبيبي", "eGFR", 96, "مل/د", 90, null],
+  ]);
+  await labSeed(p1.id, doc1.id, "صورة الدم الكاملة (CBC)", "Complete Blood Count", "COLLECTED", [
+    ["الهيموغلوبين", "Hemoglobin", null, "غ/دل", 12, 16],
+    ["كريات الدم البيضاء", "WBC", null, "×10⁹/ل", 4, 11],
+    ["الصفائح الدموية", "Platelets", null, "×10⁹/ل", 150, 450],
+  ]);
+  // محمد — HbA1c مرتفع + دهون
+  await labSeed(p2.id, doc2.id, "الهيموغلوبين السكري (HbA1c)", "Glycated Hemoglobin", "REPORTED", [
+    ["الهيموغلوبين السكري", "HbA1c", 7.1, "٪", 4, 5.7],
+  ]);
+  await labSeed(p2.id, doc2.id, "ملف الدهون (Lipid Panel)", "Lipid Panel", "REPORTED", [
+    ["الكوليسترول الكلي", "Total Cholesterol", 231, "مغ/دل", null, 200],
+    ["الكوليسترول الضار", "LDL", 152, "مغ/دل", null, 130],
+    ["الكوليسترول النافع", "HDL", 38, "مغ/دل", 40, null],
+    ["الدهون الثلاثية", "Triglycerides", 198, "مغ/دل", null, 150],
+  ]);
+  // عبدالله — كبد وصورة دم
+  await labSeed(p3.id, doc1.id, "وظائف الكبد (Liver)", "Liver Function", "REPORTED", [
+    ["ناقلة أمين الألانين", "ALT", 32, "وحدة/ل", 7, 56],
+    ["ناقلة أمين الأسبارتات", "AST", 28, "وحدة/ل", 10, 40],
+    ["البيليروبين الكلي", "Total Bilirubin", 0.8, "مغ/دل", 0.1, 1.2],
+    ["الألبومين", "Albumin", 4.1, "غ/دل", 3.5, 5],
+  ]);
+
   // ---------- settings ----------
   await prisma.setting.upsert({
     where: { key: "security" },

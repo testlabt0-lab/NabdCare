@@ -84,6 +84,7 @@ model User {
   doctorAppts   Appointment[]      @relation("DoctorAppointments")
   records       MedicalRecord[]
   prescriptions Prescription[]
+  labOrders     LabOrder[]         @relation("DoctorLabOrders")
   audits        AuditLog[]
   notifications Notification[]
 
@@ -126,6 +127,7 @@ model Patient {
   appointments Appointment[]
   records      MedicalRecord[]
   prescriptions Prescription[]
+  labOrders    LabOrder[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -344,6 +346,51 @@ model MedicalCase {
 
   @@index([status, priority])
   @@index([patientId])
+}
+
+enum LabOrderStatus {
+  ORDERED
+  COLLECTED
+  REPORTED
+}
+
+enum LabFlag {
+  NORMAL
+  HIGH
+  LOW
+  CRITICAL
+}
+
+model LabOrder {
+  id         String         @id @default(cuid())
+  patientId  String
+  patient    Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId   String
+  doctor     User           @relation("DoctorLabOrders", fields: [doctorId], references: [id])
+  panel      String
+  panelEn    String
+  status     LabOrderStatus @default(ORDERED)
+  notes      String?
+  analytes   LabAnalyte[]
+  orderedAt  DateTime       @default(now())
+  reportedAt DateTime?
+
+  @@index([patientId, orderedAt])
+}
+
+model LabAnalyte {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     LabOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  name      String
+  nameEn    String
+  value     Float?
+  unit      String
+  refLow    Float?
+  refHigh   Float?
+  flag      LabFlag  @default(NORMAL)
+
+  @@index([orderId])
 }
 
 model VitalReading {
